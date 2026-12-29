@@ -1,17 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Bell,
   Camera,
   Check,
+  Mic,
   Phone,
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
   Plus,
   Search,
+  Smartphone,
   Trash2,
   Video,
   X,
 } from 'lucide-react';
+import {
+  getNotificationPermission,
+  requestMediaPermission,
+  requestNotificationPermission,
+  showPeloroNotification,
+} from '../lib/notifications';
 import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
 import { api } from '../lib/api';
@@ -43,12 +52,18 @@ export const Modals: React.FC = () => {
     setLang,
     soundEnabled,
     setSoundEnabled,
+    notificationsEnabled,
+    setNotificationsEnabled,
+    notificationPreview,
+    setNotificationPreview,
+    setShowPermissionsModal,
     setActiveCall,
     showToast,
   } = useStore();
 
   // Settings state
-  const [settingsTab, setSettingsTab] = useState<'profile' | 'appearance' | 'privacy'>('profile');
+  const [settingsTab, setSettingsTab] = useState<'profile' | 'notifications' | 'appearance' | 'privacy'>('profile');
+  const [notifPerm, setNotifPerm] = useState(getNotificationPermission());
   const [profName, setProfName] = useState(user?.displayName || '');
   const [profUser, setProfUser] = useState(user?.username || '');
   const [profBio, setProfBio] = useState(user?.bio || '');
@@ -365,6 +380,15 @@ export const Modals: React.FC = () => {
               <button className={`folder-tab ${settingsTab === 'profile' ? 'active' : ''}`} onClick={() => setSettingsTab('profile')}>
                 {t(lang, 'profile')}
               </button>
+              <button
+                className={`folder-tab ${settingsTab === 'notifications' ? 'active' : ''}`}
+                onClick={() => {
+                  setNotifPerm(getNotificationPermission());
+                  setSettingsTab('notifications');
+                }}
+              >
+                {t(lang, 'notifications')}
+              </button>
               <button className={`folder-tab ${settingsTab === 'appearance' ? 'active' : ''}`} onClick={() => setSettingsTab('appearance')}>
                 {t(lang, 'appearance')}
               </button>
@@ -430,6 +454,160 @@ export const Modals: React.FC = () => {
                   </div>
                   <button type="submit" className="btn-primary">{t(lang, 'save')}</button>
                 </form>
+              )}
+
+              {settingsTab === 'notifications' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderRadius: 12,
+                      padding: 12,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <Bell size={19} color="#3390ec" />
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 14 }}>
+                          {lang === 'fa' ? 'نوتیفیکیشن پیام و تماس' : 'Push & Desktop Notifications'}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                          {notifPerm === 'granted'
+                            ? lang === 'fa' ? 'وضعیت مرورگر: مجاز ✓' : 'Browser permission: Granted ✓'
+                            : notifPerm === 'denied'
+                              ? lang === 'fa' ? 'مسدود شده در تنظیمات مرورگر' : 'Blocked in browser settings'
+                              : lang === 'fa' ? 'نیازمند اجازه مرورگر' : 'Permission not requested yet'}
+                        </div>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={notificationsEnabled && notifPerm === 'granted'}
+                      onChange={async (e) => {
+                        if (e.target.checked) {
+                          const res = await requestNotificationPermission();
+                          setNotifPerm(res);
+                          if (res === 'granted') {
+                            setNotificationsEnabled(true);
+                            showToast(lang === 'fa' ? 'نوتیفیکیشن فعال شد' : 'Notifications enabled');
+                          } else {
+                            showToast(
+                              lang === 'fa'
+                                ? 'اجازه نوتیفیکیشن داده نشد (در آیفون ابتدا Add to Home Screen کنید)'
+                                : 'Notification permission not granted'
+                            );
+                          }
+                        } else {
+                          setNotificationsEnabled(false);
+                        }
+                      }}
+                    />
+                  </div>
+
+                  <label
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderRadius: 12,
+                      padding: 12,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span style={{ fontSize: 14 }}>
+                      {lang === 'fa' ? 'نمایش متن پیام در نوتیفیکیشن' : 'Show message preview in notifications'}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={notificationPreview}
+                      onChange={(e) => setNotificationPreview(e.target.checked)}
+                    />
+                  </label>
+
+                  <label
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderRadius: 12,
+                      padding: 12,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span style={{ fontSize: 14 }}>{t(lang, 'soundEffects')}</span>
+                    <input
+                      type="checkbox"
+                      checked={soundEnabled}
+                      onChange={(e) => setSoundEnabled(e.target.checked)}
+                    />
+                  </label>
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ flex: 1 }}
+                      onClick={async () => {
+                        const res = await requestNotificationPermission();
+                        setNotifPerm(res);
+                        if (res === 'granted') {
+                          setNotificationsEnabled(true);
+                          showPeloroNotification({
+                            title: 'Peloro',
+                            body: lang === 'fa' ? 'این یک اعلان آزمایشی از پلورو است 🔔' : 'Test notification from Peloro 🔔',
+                          });
+                        } else {
+                          showToast(lang === 'fa' ? 'ابتدا دسترسی نوتیفیکیشن را مجاز کنید' : 'Allow notifications first');
+                        }
+                      }}
+                    >
+                      <Bell size={15} />
+                      {lang === 'fa' ? 'تست نوتیفیکیشن' : 'Test Notification'}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={async () => {
+                        const ok = await requestMediaPermission('audio');
+                        showToast(ok ? (lang === 'fa' ? 'میکروفون مجاز شد ✓' : 'Mic granted ✓') : (lang === 'fa' ? 'دسترسی میکروفون رد شد' : 'Mic denied'));
+                      }}
+                    >
+                      <Mic size={15} />
+                      {lang === 'fa' ? 'میکروفون' : 'Mic'}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={async () => {
+                        const ok = await requestMediaPermission('video');
+                        showToast(ok ? (lang === 'fa' ? 'دوربین مجاز شد ✓' : 'Camera granted ✓') : (lang === 'fa' ? 'دسترسی دوربین رد شد' : 'Camera denied'));
+                      }}
+                    >
+                      <Camera size={15} />
+                      {lang === 'fa' ? 'دوربین' : 'Camera'}
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => {
+                      close();
+                      setShowPermissionsModal(true);
+                    }}
+                  >
+                    <Smartphone size={16} />
+                    {lang === 'fa' ? 'راهنمای نصب روی آیفون و مدیریت دسترسی‌ها' : 'iPhone Add to Home Screen & Permissions'}
+                  </button>
+                </div>
               )}
 
               {settingsTab === 'appearance' && (

@@ -55,6 +55,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
+  const lastTypingEmitRef = useRef<number>(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const voiceStreamRef = useRef<MediaStream | null>(null);
   const voiceChunksRef = useRef<Blob[]>([]);
@@ -88,9 +89,22 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
       textareaRef.current.style.height = 'auto';
       textareaRef.current.style.height = `${Math.min(140, textareaRef.current.scrollHeight)}px`;
     }
-    emitActivity('typing');
+    if (!val.trim()) {
+      lastTypingEmitRef.current = 0;
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      emitActivity('idle');
+      return;
+    }
+    const now = Date.now();
+    if (now - lastTypingEmitRef.current > 1200) {
+      lastTypingEmitRef.current = now;
+      emitActivity('typing');
+    }
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-    typingTimeoutRef.current = window.setTimeout(() => emitActivity('idle'), 2500);
+    typingTimeoutRef.current = window.setTimeout(() => {
+      lastTypingEmitRef.current = 0;
+      emitActivity('idle');
+    }, 2600);
   };
 
   const sendTextMessage = async () => {

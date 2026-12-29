@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import { useStore } from './store/useStore';
-import { getSocket } from './lib/socket';
+import { connectSocket } from './lib/socket';
 import { sounds } from './lib/sounds';
+import { showPeloroNotification } from './lib/notifications';
 import { AuthScreen } from './components/AuthScreen';
 import { Sidebar } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
@@ -9,6 +10,7 @@ import { RightDrawer } from './components/RightDrawer';
 import { CallOverlay } from './components/CallOverlay';
 import { Modals } from './components/Modals';
 import { AdminPanel } from './components/AdminPanel';
+import { IosInstallBanner, PermissionsModal } from './components/PermissionsModal';
 
 export const App: React.FC = () => {
   const {
@@ -42,10 +44,22 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute('lang', lang);
   }, [theme, lang]);
 
+  // Listen for Service Worker notification click messages
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onSwMessage = (ev: MessageEvent) => {
+      if (ev.data?.type === 'PELORO_OPEN_CHAT' && ev.data?.chatId) {
+        useStore.getState().selectChat(ev.data.chatId);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
+
   // Global Socket.IO event wiring
   useEffect(() => {
     if (!user) return;
-    const sock = getSocket();
+    const sock = connectSocket();
     if (!sock) return;
 
     const handleNewMsg = (msg: any) => onNewMessage(msg);
@@ -75,6 +89,18 @@ export const App: React.FC = () => {
         connectedAt: 0,
         minimized: false,
       });
+      if (useStore.getState().notificationsEnabled) {
+        showPeloroNotification({
+          title: d.peer?.displayName || 'Peloro',
+          body:
+            d.callType === 'video'
+              ? lang === 'fa' ? '📹 تماس تصویری ورودی...' : '📹 Incoming video call...'
+              : lang === 'fa' ? '📞 تماس صوتی ورودی...' : '📞 Incoming voice call...',
+          chatId: d.chatId,
+          tag: `peloro-call-${d.callId}`,
+          requireInteraction: true,
+        });
+      }
     };
 
     const handleCallEnded = (d: any) => {
@@ -157,6 +183,8 @@ export const App: React.FC = () => {
       <CallOverlay />
       <Modals />
       <AdminPanel />
+      <PermissionsModal />
+      <IosInstallBanner />
       {toast && <div className="peloro-toast">{toast}</div>}
     </div>
   );

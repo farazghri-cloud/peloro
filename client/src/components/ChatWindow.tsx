@@ -213,8 +213,13 @@ export const ChatWindow: React.FC = () => {
             ? t(lang, 'recordingVideo')
             : t(lang, 'typing');
       return (
-        <span style={{ color: 'var(--accent-bright)', fontWeight: 500 }}>
-          {chat.type === 'group' ? `${a.displayName} ${actText}` : actText}
+        <span className="typing-status">
+          <span className="typing-dots">
+            <span />
+            <span />
+            <span />
+          </span>
+          <span>{chat.type === 'group' ? `${a.displayName} ${actText}` : actText}</span>
         </span>
       );
     }

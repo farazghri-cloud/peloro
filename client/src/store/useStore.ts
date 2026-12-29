@@ -13,6 +13,9 @@ import {
 import { api, getToken, setToken } from '../lib/api';
 import { connectSocket, disconnectSocket } from '../lib/socket';
 import { sounds } from '../lib/sounds';
+import { showPeloroNotification } from '../lib/notifications';
+
+const activityTimers = new Map<string, number>();
 
 interface PeloroStore {
   user: User | null;
@@ -38,11 +41,14 @@ interface PeloroStore {
     | 'calls'
     | 'poll'
     | 'join';
+  showPermissionsModal: boolean;
   folderTab: FolderTab;
   theme: ThemeMode;
   wallpaper: WallpaperStyle;
   lang: LangCode;
   soundEnabled: boolean;
+  notificationsEnabled: boolean;
+  notificationPreview: boolean;
   mobileView: 'list' | 'chat';
   toast: string | null;
 
@@ -70,11 +76,14 @@ interface PeloroStore {
   setLightboxUrl: (url: string | null) => void;
   setRightDrawer: (mode: 'none' | 'info' | 'search') => void;
   setActiveModal: (modal: PeloroStore['activeModal']) => void;
+  setShowPermissionsModal: (show: boolean) => void;
   setFolderTab: (tab: FolderTab) => void;
   setTheme: (theme: ThemeMode) => void;
   setWallpaper: (wp: WallpaperStyle) => void;
   setLang: (lang: LangCode) => void;
   setSoundEnabled: (enabled: boolean) => void;
+  setNotificationsEnabled: (enabled: boolean) => void;
+  setNotificationPreview: (enabled: boolean) => void;
   setMobileView: (view: 'list' | 'chat') => void;
   setActiveCall: (call: ActiveCallState | null) => void;
   patchActiveCall: (patch: Partial<ActiveCallState>) => void;
@@ -85,6 +94,8 @@ const savedTheme = (localStorage.getItem('peloro_theme') as ThemeMode) || 'night
 const savedWallpaper = (localStorage.getItem('peloro_wallpaper') as WallpaperStyle) || 'doodle';
 const savedLang = (localStorage.getItem('peloro_lang') as LangCode) || 'fa';
 const savedSound = localStorage.getItem('peloro_sound') !== 'false';
+const savedNotif = localStorage.getItem('peloro_notifications') !== 'false';
+const savedPreview = localStorage.getItem('peloro_notif_preview') !== 'false';
 sounds.enabled = savedSound;
 
 function sortChats(chats: Chat[]): Chat[] {
@@ -92,6 +103,20 @@ function sortChats(chats: Chat[]): Chat[] {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     return (b.updatedAt || 0) - (a.updatedAt || 0);
   });
+}
+
+function summarizeMessageForNotification(msg: Message, lang: LangCode, showPreview: boolean): string {
+  if (!showPreview) return lang === 'fa' ? 'پیام جدید' : 'New message';
+  if (msg.type === 'voice') return lang === 'fa' ? '🎙️ پیام صوتی' : '🎙️ Voice message';
+  if (msg.type === 'video_note') return lang === 'fa' ? '⭕ ویدیو مسیج' : '⭕ Video message';
+  if (msg.type === 'image') return lang === 'fa' ? '🖼️ تصویر' : '🖼️ Photo';
+  if (msg.type === 'video') return lang === 'fa' ? '🎬 ویدیو' : '🎬 Video';
+  if (msg.type === 'file') return `📎 ${msg.mediaName || (lang === 'fa' ? 'فایل' : 'File')}`;
+  if (msg.type === 'sticker') return lang === 'fa' ? '✨ استیکر' : '✨ Sticker';
+  if (msg.type === 'poll') return `📊 ${msg.poll?.question || (lang === 'fa' ? 'نظرسنجی' : 'Poll')}`;
+  if (msg.type === 'location') return lang === 'fa' ? '📍 موقعیت مکانی' : '📍 Location';
+  if (msg.type === 'call') return lang === 'fa' ? '📞 تماس' : '📞 Call';
+  return msg.content.slice(0, 120);
 }
 
 export const useStore = create<PeloroStore>((set, get) => ({
@@ -108,11 +133,14 @@ export const useStore = create<PeloroStore>((set, get) => ({
   lightboxUrl: null,
   rightDrawer: 'none',
   activeModal: 'none',
+  showPermissionsModal: false,
   folderTab: 'all',
   theme: savedTheme,
   wallpaper: savedWallpaper,
   lang: savedLang,
   soundEnabled: savedSound,
+  notificationsEnabled: savedNotif,
+  notificationPreview: savedPreview,
   mobileView: 'list',
   toast: null,
 
@@ -124,8 +152,9 @@ export const useStore = create<PeloroStore>((set, get) => ({
     }
     try {
       const { user } = await api.get<{ user: User }>('/api/auth/me');
-      set({ user, authChecked: true });
       connectSocket();
+      const shouldPrompt = !localStorage.getItem('peloro_permissions_prompted');
+      set({ user, authChecked: true, showPermissionsModal: shouldPrompt });
       await get().fetchChats();
     } catch {
       setToken('');
@@ -135,8 +164,9 @@ export const useStore = create<PeloroStore>((set, get) => ({
 
   setAuth: async (token, user) => {
     setToken(token);
-    set({ user, authChecked: true });
     connectSocket();
+    const shouldPrompt = !localStorage.getItem('peloro_permissions_prompted');
+    set({ user, authChecked: true, showPermissionsModal: shouldPrompt });
     await get().fetchChats();
   },
 
@@ -156,6 +186,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
       activeCall: null,
       rightDrawer: 'none',
       activeModal: 'none',
+      showPermissionsModal: false,
     });
   },
 
@@ -253,8 +284,13 @@ export const useStore = create<PeloroStore>((set, get) => ({
         get().fetchChats();
       }
 
+      // Clear sender's typing indicator immediately on new message
+      const curActs = s.activitiesByChat[msg.chatId] || [];
+      const filteredActs = msg.senderId ? curActs.filter((a) => a.userId !== msg.senderId) : curActs;
+
       return {
         messagesByChat: { ...s.messagesByChat, [msg.chatId]: nextMsgs },
+        activitiesByChat: { ...s.activitiesByChat, [msg.chatId]: filteredActs },
         chats: sortChats(nextChats),
       };
     });
@@ -266,6 +302,19 @@ export const useStore = create<PeloroStore>((set, get) => ({
     const chat = get().chats.find((c) => c.id === msg.chatId);
     if (!isMine && !chat?.muted) {
       sounds.playMessagePop();
+      if (state.notificationsEnabled && (document.hidden || !isActive)) {
+        const title =
+          chat && chat.type === 'group'
+            ? `${msg.sender?.displayName || 'Peloro'} (${chat.title})`
+            : msg.sender?.displayName || chat?.title || 'Peloro';
+        const body = summarizeMessageForNotification(msg, state.lang, state.notificationPreview);
+        showPeloroNotification({
+          title,
+          body,
+          chatId: msg.chatId,
+          onClick: () => get().selectChat(msg.chatId),
+        });
+      }
     }
   },
 
@@ -350,15 +399,37 @@ export const useStore = create<PeloroStore>((set, get) => ({
 
   onActivity: (chatId, userId, displayName, activity) => {
     if (userId === get().user?.id) return;
+    const timerKey = `${chatId}:${userId}`;
+    const prevTimer = activityTimers.get(timerKey);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      activityTimers.delete(timerKey);
+    }
+
     set((s) => {
-      const list = (s.activitiesByChat[chatId] || []).filter((a) => a.userId !== userId && a.expiresAt > Date.now());
+      const list = (s.activitiesByChat[chatId] || []).filter(
+        (a) => a.userId !== userId && a.expiresAt > Date.now()
+      );
       if (activity !== 'idle') {
-        list.push({ userId, displayName, activity, expiresAt: Date.now() + 5000 });
+        list.push({ userId, displayName, activity, expiresAt: Date.now() + 4500 });
       }
       return {
         activitiesByChat: { ...s.activitiesByChat, [chatId]: list },
       };
     });
+
+    if (activity !== 'idle') {
+      const tId = window.setTimeout(() => {
+        activityTimers.delete(timerKey);
+        set((s) => ({
+          activitiesByChat: {
+            ...s.activitiesByChat,
+            [chatId]: (s.activitiesByChat[chatId] || []).filter((a) => a.userId !== userId),
+          },
+        }));
+      }, 4500);
+      activityTimers.set(timerKey, tId);
+    }
   },
 
   setReplyTo: (msg) => set({ replyToMessage: msg, editingMessage: null }),
@@ -367,6 +438,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
   setLightboxUrl: (url) => set({ lightboxUrl: url }),
   setRightDrawer: (mode) => set({ rightDrawer: mode }),
   setActiveModal: (modal) => set({ activeModal: modal }),
+  setShowPermissionsModal: (showPermissionsModal) => set({ showPermissionsModal }),
   setFolderTab: (tab) => set({ folderTab: tab }),
   setTheme: (theme) => {
     localStorage.setItem('peloro_theme', theme);
@@ -384,6 +456,14 @@ export const useStore = create<PeloroStore>((set, get) => ({
     localStorage.setItem('peloro_sound', String(soundEnabled));
     sounds.enabled = soundEnabled;
     set({ soundEnabled });
+  },
+  setNotificationsEnabled: (notificationsEnabled) => {
+    localStorage.setItem('peloro_notifications', String(notificationsEnabled));
+    set({ notificationsEnabled });
+  },
+  setNotificationPreview: (notificationPreview) => {
+    localStorage.setItem('peloro_notif_preview', String(notificationPreview));
+    set({ notificationPreview });
   },
   setMobileView: (mobileView) => set({ mobileView }),
   setActiveCall: (activeCall) => set({ activeCall }),

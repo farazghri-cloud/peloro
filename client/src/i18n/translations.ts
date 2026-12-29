@@ -43,7 +43,7 @@ export const translations: Record<LangCode, Record<string, string>> = {
     lastSeenAt: 'آخرین بازدید',
     members: 'عضو',
     subscribers: 'دنبال‌کننده',
-    typing: 'در حال نوشتن...',
+    typing: 'در حال تایپ...',
     recordingVoice: 'در حال ضبط ویس...',
     recordingVideo: 'در حال ضبط ویدیو مسیج...',
     writeMessage: 'پیامی بنویسید...',
