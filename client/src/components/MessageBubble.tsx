@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Check,
   CheckCheck,
@@ -104,6 +104,24 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   } = useStore();
 
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+
+  const startLongPress = (e: React.TouchEvent) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    const x = touch.clientX;
+    const y = touch.clientY;
+    longPressTimerRef.current = window.setTimeout(() => {
+      setMenuPos({ x, y });
+    }, 450);
+  };
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
 
   if (message.type === 'system') {
     return <div className="system-msg">{message.content}</div>;
@@ -224,6 +242,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           e.preventDefault();
           setMenuPos({ x: e.clientX, y: e.clientY });
         }}
+        onTouchStart={startLongPress}
+        onTouchEnd={cancelLongPress}
+        onTouchMove={cancelLongPress}
       >
         {!isMine && chat.type === 'group' && message.sender && (
           <Avatar

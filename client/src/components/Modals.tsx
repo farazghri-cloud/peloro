@@ -772,11 +772,20 @@ export const Modals: React.FC = () => {
                   autoFocus
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder={t(lang, 'searchPlaceholder')}
+                  placeholder={
+                    lang === 'fa'
+                      ? 'آیدی دقیق (@username) یا شماره تماس کامل...'
+                      : 'Exact @username or full phone number...'
+                  }
                 />
               </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                {lang === 'fa'
+                  ? 'برای حفظ حریم خصوصی، کاربران فقط با آیدی دقیق یا شماره تماس کامل پیدا می‌شوند.'
+                  : 'For privacy, users are only found by exact @username or full phone number.'}
+              </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {(userSearch.trim() || activeModal === 'new_chat' ? foundUsers : contacts).map((u) => (
+                {(userSearch.trim() ? foundUsers : contacts).map((u) => (
                   <div key={u.id} className="chat-item" onClick={() => startDM(u.id)}>
                     <Avatar name={u.displayName} url={u.avatarUrl} color={u.avatarColor} size={42} isOnline={u.isOnline} />
                     <div className="chat-info">
@@ -816,7 +825,12 @@ export const Modals: React.FC = () => {
               </div>
               <div>
                 <label className="field-label">{t(lang, 'addMembers')} ({selectedIds.length})</label>
-                <input className="field-input" placeholder={t(lang, 'searchPlaceholder')} value={userSearch} onChange={(e) => setUserSearch(e.target.value)} />
+                <input
+                  className="field-input"
+                  placeholder={lang === 'fa' ? 'آیدی دقیق (@username) یا شماره تماس...' : 'Exact @username or phone...'}
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                />
                 <div style={{ maxHeight: 160, overflowY: 'auto', marginTop: 6 }}>
                   {foundUsers.map((u) => {
                     const picked = selectedIds.includes(u.id);

@@ -1,42 +1,48 @@
 import { Router, Response } from 'express';
-import { queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
+import { normalizePhone, queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 router.use(authMiddleware);
 
+// Privacy-safe global lookup: only matches exact @username or exact normalized phone number
 router.get('/search', (req: AuthRequest, res: Response) => {
-  const q = String(req.query.q || '').trim().replace(/^@/, '');
-  if (!q) {
-    const recentUsers = queryAll(
-      'SELECT * FROM users WHERE id != ? ORDER BY is_online DESC, last_seen DESC LIMIT 20',
-      req.userId
-    );
-    res.json({ users: recentUsers.map(sanitizeUser), publicChats: [] });
+  const raw = String(req.query.q || '').trim();
+  if (!raw) {
+    res.json({ users: [], publicChats: [] });
     return;
   }
 
-  const pattern = `%${q}%`;
+  const cleanUsername = raw.replace(/^@/, '').toLowerCase();
+  const cleanPhone = normalizePhone(raw);
+
   const users = queryAll(
     `SELECT * FROM users
-     WHERE id != ? AND (username LIKE ? OR display_name LIKE ? OR phone LIKE ?)
-     ORDER BY is_online DESC, username ASC LIMIT 25`,
+     WHERE id != ? AND is_banned = 0
+       AND (
+         (LOWER(username) = ? AND LENGTH(?) >= 3)
+         OR (phone != '' AND phone = ? AND LENGTH(?) >= 7)
+       )
+     LIMIT 5`,
     req.userId,
-    pattern,
-    pattern,
-    pattern
+    cleanUsername,
+    cleanUsername,
+    cleanPhone,
+    cleanPhone
   );
 
-  const publicChats = queryAll(
-    `SELECT c.*, (SELECT COUNT(*) FROM chat_members cm WHERE cm.chat_id = c.id) AS member_count,
-            EXISTS(SELECT 1 FROM chat_members cm WHERE cm.chat_id = c.id AND cm.user_id = ?) AS is_member
-     FROM chats c
-     WHERE c.type IN ('group','channel') AND (c.title LIKE ? OR c.username LIKE ?)
-     LIMIT 15`,
-    req.userId,
-    pattern,
-    pattern
-  );
+  const publicChats =
+    cleanUsername.length >= 3
+      ? queryAll(
+          `SELECT c.*, (SELECT COUNT(*) FROM chat_members cm WHERE cm.chat_id = c.id) AS member_count,
+                  EXISTS(SELECT 1 FROM chat_members cm WHERE cm.chat_id = c.id AND cm.user_id = ?) AS is_member
+           FROM chats c
+           WHERE c.type IN ('group','channel') AND c.username IS NOT NULL AND LOWER(c.username) = ?
+           LIMIT 5`,
+          req.userId,
+          cleanUsername
+        )
+      : [];
 
   res.json({
     users: users.map(sanitizeUser),

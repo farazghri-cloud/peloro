@@ -134,11 +134,15 @@ body,
 #root {
   height: 100%;
   width: 100%;
+  position: fixed;
+  inset: 0;
   overflow: hidden;
-  background: var(--bg-app);
+  overscroll-behavior: none;
+  background: var(--bg-header);
   color: var(--text-primary);
   font-family: 'Vazirmatn', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button,
@@ -186,12 +190,10 @@ a:hover {
 /* Main App Grid */
 .peloro-app {
   display: flex;
-  height: 100vh;
-  height: 100dvh;
-  width: 100vw;
+  height: 100%;
+  width: 100%;
   overflow: hidden;
   background: var(--bg-app);
-  padding-top: env(safe-area-inset-top);
 }
 
 /* Sidebar */
@@ -212,8 +214,9 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  height: 58px;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+  min-height: calc(58px + env(safe-area-inset-top));
+  background: var(--bg-header);
 }
 
 .icon-btn {
@@ -431,7 +434,7 @@ a:hover {
 /* Floating Action Button */
 .fab {
   position: absolute;
-  bottom: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom));
   inset-inline-end: 20px;
   width: 54px;
   height: 54px;
@@ -482,15 +485,20 @@ a:hover {
 }
 
 .chat-header {
-  height: 58px;
+  min-height: calc(58px + env(safe-area-inset-top));
   background: var(--bg-header);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
-  gap: 10px;
+  padding: env(safe-area-inset-top) 12px 0;
+  gap: 8px;
   z-index: 8;
+  flex-shrink: 0;
+}
+
+.mobile-back-btn {
+  display: none;
 }
 
 .chat-header-left {
@@ -505,7 +513,8 @@ a:hover {
 .chat-header-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 /* Pinned Message Bar */
@@ -1123,7 +1132,7 @@ a:hover {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 36px 20px;
+  padding: calc(28px + env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom));
 }
 
 .call-video-remote {
@@ -1260,11 +1269,18 @@ a:hover {
   to { opacity: 1; transform: scale(1); }
 }
 
-/* Responsive Mobile Layout */
+/* Responsive Mobile & iPhone Standalone PWA Layout */
+@media (hover: none), (max-width: 860px) {
+  .msg-hover-bar {
+    display: none !important;
+  }
+}
+
 @media (max-width: 860px) {
   .sidebar {
     width: 100%;
     max-width: 100%;
+    min-width: 0;
   }
   .peloro-app[data-mobile-view='chat'] .sidebar {
     display: none;
@@ -1272,15 +1288,74 @@ a:hover {
   .peloro-app[data-mobile-view='list'] .chat-main {
     display: none;
   }
+  .mobile-back-btn {
+    display: inline-flex;
+  }
+  .chat-header {
+    padding-inline: 8px;
+    gap: 6px;
+  }
+  .chat-header .icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+  .chat-info-btn {
+    display: none;
+  }
+  .messages-scroll {
+    padding: 10px 10px;
+  }
+  .msg-bubble {
+    max-width: 86%;
+  }
+  .composer-wrap {
+    background: var(--bg-header);
+    border-top: 1px solid var(--border-subtle);
+    padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+  }
+  .composer-bar {
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .composer-box {
+    min-height: 44px;
+    padding: 3px 6px;
+    gap: 2px;
+    box-shadow: none;
+    background: var(--bg-surface);
+  }
+  .composer-box .icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+  .composer-textarea {
+    font-size: 16px;
+    padding: 7px 4px;
+  }
+  .field-input,
+  .search-box input {
+    font-size: 16px;
+  }
+  .composer-action-btn {
+    width: 44px;
+    height: 44px;
+  }
   .right-drawer {
     position: fixed;
     inset: 0;
     width: 100%;
     z-index: 60;
   }
+  .right-drawer .modal-header {
+    padding-top: calc(14px + env(safe-area-inset-top));
+  }
+  .call-mini-bar {
+    padding-top: env(safe-area-inset-top);
+    height: calc(40px + env(safe-area-inset-top));
+  }
   .call-video-local {
     width: 112px;
     height: 150px;
-    bottom: 108px;
+    bottom: calc(108px + env(safe-area-inset-bottom));
   }
 }

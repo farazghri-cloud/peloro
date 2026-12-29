@@ -284,7 +284,7 @@ export const RightDrawer: React.FC = () => {
               <div style={{ marginBottom: 10 }}>
                 <input
                   className="field-input"
-                  placeholder={t(lang, 'searchPlaceholder')}
+                  placeholder={lang === 'fa' ? 'آیدی دقیق (@username) یا شماره تماس...' : 'Exact @username or phone...'}
                   value={addMemberQuery}
                   onChange={(e) => setAddMemberQuery(e.target.value)}
                 />

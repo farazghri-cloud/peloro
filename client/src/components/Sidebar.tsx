@@ -223,8 +223,10 @@ export const Sidebar: React.FC = () => {
             ))}
 
             {!searching && filteredChats.length === 0 && searchUsers.length === 0 && searchPublicChats.length === 0 && (
-              <div style={{ textAlign: 'center', padding: 30, color: 'var(--text-muted)', fontSize: 13.5 }}>
-                {lang === 'fa' ? 'نتیجه‌ای یافت نشد' : 'No results found'}
+              <div style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)', fontSize: 13, lineHeight: 1.7 }}>
+                {lang === 'fa'
+                  ? 'نتیجه‌ای یافت نشد.\nبرای پیدا کردن کاربر جدید، آیدی دقیق (@username) یا شماره تماس کامل را وارد کنید.'
+                  : 'No results found.\nEnter exact @username or full phone number to find a user.'}
               </div>
             )}
           </>
@@ -318,7 +320,7 @@ export const Sidebar: React.FC = () => {
           >
             <div
               style={{
-                padding: '22px 18px 16px',
+                padding: 'calc(22px + env(safe-area-inset-top)) 18px 16px',
                 background: 'linear-gradient(135deg, #2b5278, #1e3a56)',
                 color: '#fff',
               }}

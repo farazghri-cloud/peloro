@@ -257,8 +257,7 @@ export const ChatWindow: React.FC = () => {
       <header className="chat-header">
         <div className="chat-header-left" onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}>
           <button
-            className="icon-btn"
-            style={{ display: window.innerWidth <= 860 ? 'inline-flex' : 'none' }}
+            className="icon-btn mobile-back-btn"
             onClick={(e) => {
               e.stopPropagation();
               setMobileView('list');
@@ -271,7 +270,7 @@ export const ChatWindow: React.FC = () => {
             name={displayName}
             url={chat.avatarUrl}
             color={chat.avatarColor}
-            size={42}
+            size={40}
             isOnline={Boolean(chat.peer?.isOnline)}
             type={chat.type}
           />
@@ -303,7 +302,7 @@ export const ChatWindow: React.FC = () => {
             <Search size={20} />
           </button>
           <button
-            className={`icon-btn ${rightDrawer === 'info' ? 'accent' : ''}`}
+            className={`icon-btn chat-info-btn ${rightDrawer === 'info' ? 'accent' : ''}`}
             onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}
             title={t(lang, 'info')}
           >
