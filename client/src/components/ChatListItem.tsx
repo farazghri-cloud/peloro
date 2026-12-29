@@ -28,7 +28,7 @@ interface ChatListItemProps {
 
 export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSelect }) => {
   const { user, lang, activitiesByChat, upsertChat, removeChat, showToast } = useStore();
-  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const [menuPos, setMenuPos] = useState<{ x: number; y: number; mobile?: boolean } | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteForEveryone, setDeleteForEveryone] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -99,8 +99,8 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
       longPressTriggeredRef.current = true;
       window.getSelection()?.removeAllRanges();
       navigator.vibrate?.(15);
-      setMenuPos({ x: touch.clientX, y: touch.clientY });
-    }, 450);
+      setMenuPos({ x: touch.clientX, y: touch.clientY, mobile: true });
+    }, 420);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
@@ -180,11 +180,11 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
   return (
     <>
       <div
-        className={`chat-item ${active ? 'active' : ''}`}
+        className={`chat-item ${active ? 'active' : ''} ${menuPos ? 'context-open' : ''}`}
         onClick={handleClick}
         onContextMenu={(e) => {
           e.preventDefault();
-          setMenuPos({ x: e.clientX, y: e.clientY });
+          setMenuPos({ x: e.clientX, y: e.clientY, mobile: window.innerWidth <= 860 });
         }}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
@@ -237,57 +237,146 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
         </div>
       </div>
 
-      {/* Chat Long-Press / Right-Click Context Menu */}
+      {/* Chat Long-Press (Telegram iOS Spotlight Sheet) / Desktop Right-Click Context Menu */}
       {menuPos && (
-        <>
+        menuPos.mobile ? (
           <div
-            style={{ position: 'fixed', inset: 0, zIndex: 199 }}
+            className="chat-context-sheet-backdrop"
             onClick={() => setMenuPos(null)}
             onContextMenu={(e) => {
               e.preventDefault();
               setMenuPos(null);
             }}
-          />
-          <div
-            className="popover-menu"
-            style={{
-              top: Math.max(16, Math.min(menuPos.y, window.innerHeight - 280)),
-              left: Math.max(12, Math.min(menuPos.x - 95, window.innerWidth - 225)),
-              minWidth: 210,
-            }}
           >
-            <button className="popover-item" onClick={() => toggleSetting({ pinned: !chat.pinned })}>
-              <Pin size={16} />
-              {chat.pinned ? t(lang, 'unpinChat') : t(lang, 'pinChat')}
-            </button>
-            <button className="popover-item" onClick={toggleUnread}>
-              {isUnread ? <MailOpen size={16} /> : <Mail size={16} />}
-              {isUnread ? t(lang, 'markRead') : t(lang, 'markUnread')}
-            </button>
-            <button className="popover-item" onClick={() => toggleSetting({ muted: !chat.muted })}>
-              {chat.muted ? <Volume2 size={16} /> : <VolumeX size={16} />}
-              {chat.muted ? t(lang, 'unmuteChat') : t(lang, 'muteChat')}
-            </button>
-            <button className="popover-item" onClick={() => toggleSetting({ archived: !chat.archived })}>
-              <Archive size={16} />
-              {chat.archived ? t(lang, 'unarchiveChat') : t(lang, 'archiveChat')}
-            </button>
+            {/* Highlighted Selected Profile Preview Card */}
+            <div className="chat-context-preview" onClick={(e) => e.stopPropagation()}>
+              <Avatar
+                name={displayName}
+                url={chat.avatarUrl}
+                color={chat.avatarColor}
+                size={48}
+                isOnline={Boolean(chat.peer?.isOnline)}
+                type={chat.type}
+              />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 15.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {displayName}
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>
+                  {chat.username ? `@${chat.username}` : renderPreview()}
+                </div>
+              </div>
+            </div>
 
-            <div style={{ height: 1, background: 'var(--border-subtle)', margin: '4px 6px' }} />
+            {/* Action Menu Card */}
+            <div className="chat-context-actions" onClick={(e) => e.stopPropagation()}>
+              <button className="popover-item" onClick={() => toggleSetting({ pinned: !chat.pinned })}>
+                <Pin size={17} />
+                {chat.pinned ? t(lang, 'unpinChat') : t(lang, 'pinChat')}
+              </button>
+              <button className="popover-item" onClick={toggleUnread}>
+                {isUnread ? <MailOpen size={17} /> : <Mail size={17} />}
+                {isUnread ? t(lang, 'markRead') : t(lang, 'markUnread')}
+              </button>
+              <button className="popover-item" onClick={() => toggleSetting({ muted: !chat.muted })}>
+                {chat.muted ? <Volume2 size={17} /> : <VolumeX size={17} />}
+                {chat.muted ? t(lang, 'unmuteChat') : t(lang, 'muteChat')}
+              </button>
+              <button className="popover-item" onClick={() => toggleSetting({ archived: !chat.archived })}>
+                <Archive size={17} />
+                {chat.archived ? t(lang, 'unarchiveChat') : t(lang, 'archiveChat')}
+              </button>
 
-            <button
-              className="popover-item danger"
-              onClick={() => {
+              <div style={{ height: 1, background: 'var(--border-subtle)', margin: '4px 6px' }} />
+
+              <button
+                className="popover-item danger"
+                onClick={() => {
+                  setMenuPos(null);
+                  setDeleteForEveryone(false);
+                  setDeleteDialogOpen(true);
+                }}
+              >
+                <Trash2 size={17} />
+                {chat.type === 'saved' ? t(lang, 'clearHistory') : t(lang, 'deleteChat')}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div
+              style={{ position: 'fixed', inset: 0, zIndex: 199 }}
+              onClick={() => setMenuPos(null)}
+              onContextMenu={(e) => {
+                e.preventDefault();
                 setMenuPos(null);
-                setDeleteForEveryone(false);
-                setDeleteDialogOpen(true);
+              }}
+            />
+            <div
+              className="popover-menu"
+              style={{
+                top: Math.max(16, Math.min(menuPos.y, window.innerHeight - 310)),
+                left: Math.max(12, Math.min(menuPos.x - 95, window.innerWidth - 225)),
+                minWidth: 220,
               }}
             >
-              <Trash2 size={16} />
-              {chat.type === 'saved' ? t(lang, 'clearHistory') : t(lang, 'deleteChat')}
-            </button>
-          </div>
-        </>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 9,
+                  padding: '6px 10px 8px',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  marginBottom: 4,
+                }}
+              >
+                <Avatar
+                  name={displayName}
+                  url={chat.avatarUrl}
+                  color={chat.avatarColor}
+                  size={28}
+                  type={chat.type}
+                />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {displayName}
+                  </div>
+                </div>
+              </div>
+
+              <button className="popover-item" onClick={() => toggleSetting({ pinned: !chat.pinned })}>
+                <Pin size={16} />
+                {chat.pinned ? t(lang, 'unpinChat') : t(lang, 'pinChat')}
+              </button>
+              <button className="popover-item" onClick={toggleUnread}>
+                {isUnread ? <MailOpen size={16} /> : <Mail size={16} />}
+                {isUnread ? t(lang, 'markRead') : t(lang, 'markUnread')}
+              </button>
+              <button className="popover-item" onClick={() => toggleSetting({ muted: !chat.muted })}>
+                {chat.muted ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                {chat.muted ? t(lang, 'unmuteChat') : t(lang, 'muteChat')}
+              </button>
+              <button className="popover-item" onClick={() => toggleSetting({ archived: !chat.archived })}>
+                <Archive size={16} />
+                {chat.archived ? t(lang, 'unarchiveChat') : t(lang, 'archiveChat')}
+              </button>
+
+              <div style={{ height: 1, background: 'var(--border-subtle)', margin: '4px 6px' }} />
+
+              <button
+                className="popover-item danger"
+                onClick={() => {
+                  setMenuPos(null);
+                  setDeleteForEveryone(false);
+                  setDeleteDialogOpen(true);
+                }}
+              >
+                <Trash2 size={16} />
+                {chat.type === 'saved' ? t(lang, 'clearHistory') : t(lang, 'deleteChat')}
+              </button>
+            </div>
+          </>
+        )
       )}
 
       {/* Telegram-style Delete Chat Confirmation Dialog */}

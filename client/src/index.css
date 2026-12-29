@@ -386,6 +386,52 @@ a:hover {
   background: var(--bg-hover);
 }
 
+.chat-item.context-open {
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1.5px var(--accent-bright);
+}
+
+.chat-context-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  background: rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  animation: fadeIn 0.14s ease-out;
+}
+
+.chat-context-preview {
+  width: 100%;
+  max-width: 310px;
+  background: var(--bg-modal);
+  border: 1.5px solid var(--accent-bright);
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  animation: fadeScale 0.15s ease-out;
+}
+
+.chat-context-actions {
+  width: 100%;
+  max-width: 310px;
+  background: var(--bg-modal);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  animation: fadeScale 0.16s ease-out;
+}
+
 .chat-item.active {
   background: var(--bg-active);
   color: #ffffff;
