@@ -97,6 +97,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
     touchStartPosRef.current = { x: touch.clientX, y: touch.clientY };
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTriggeredRef.current = true;
+      window.getSelection()?.removeAllRanges();
       navigator.vibrate?.(15);
       setMenuPos({ x: touch.clientX, y: touch.clientY });
     }, 450);
