@@ -216,7 +216,7 @@ a:hover {
 
 .sidebar-header {
   background: var(--bg-header);
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: calc(env(safe-area-inset-top, 0px) * 1.28);
   flex-shrink: 0;
 }
 
@@ -498,7 +498,7 @@ a:hover {
 .chat-header {
   background: var(--bg-header);
   border-bottom: 1px solid var(--border-subtle);
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: calc(env(safe-area-inset-top, 0px) * 1.28);
   z-index: 8;
   flex-shrink: 0;
 }
@@ -1419,10 +1419,10 @@ a:hover {
   .composer-wrap {
     background: var(--bg-header);
     border-top: 1px solid var(--border-subtle);
-    padding: 7px 10px max(10px, env(safe-area-inset-bottom, 0px));
+    padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px) * 0.42);
   }
   .keyboard-open .composer-wrap {
-    padding-bottom: 7px;
+    padding: 6px 10px;
   }
   .keyboard-open .scroll-bottom-fab {
     bottom: 66px;
@@ -1473,8 +1473,8 @@ a:hover {
     z-index: 60;
   }
   .right-drawer .modal-header {
-    padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
-    min-height: calc(54px + env(safe-area-inset-top, 0px));
+    padding: calc(10px + env(safe-area-inset-top, 0px) * 1.28) 12px 10px;
+    min-height: calc(54px + env(safe-area-inset-top, 0px) * 1.28);
   }
   .call-mini-bar {
     padding-top: env(safe-area-inset-top);
