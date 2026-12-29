@@ -21,6 +21,22 @@ curl -fsSL https://raw.githubusercontent.com/farazghri-cloud/peloro/main/install
 
 ---
 
+## نصب ۱۰۰٪ آفلاین روی سرور ایران (بدون اینترنت بین‌الملل)
+
+Peloro فونت فارسی داخلی (`Vazirmatn`)، دیتابیس داخلی (SQLite) و HTTPS داخلی Node.js دارد و می‌توانید آن را کاملاً آفلاین روی سرور ایران بالا بیاورید:
+
+**۱. ساخت بسته آفلاین** (روی یک سیستم یا سرور دارای اینترنت):
+```bash
+curl -fsSL https://raw.githubusercontent.com/farazghri-cloud/peloro/main/offline-pack.sh | bash
+```
+**۲. انتقال فایل `peloro-offline-x64.tar.gz` به سرور ایران و نصب آفلاین:**
+```bash
+tar -xzf peloro-offline-x64.tar.gz && cd peloro-offline && sudo ./install-offline.sh
+```
+راهنمای کامل و نکات اینترنت ملی را در [OFFLINE_INSTALL.md](./OFFLINE_INSTALL.md) ببینید.
+
+---
+
 ## دستورات مدیریت پس از نصب
 
 ```bash

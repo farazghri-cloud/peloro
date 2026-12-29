@@ -38,5 +38,8 @@ export const config = {
   turnSecret: process.env.TURN_SECRET || '',
   turnUsername: process.env.TURN_USERNAME || '',
   turnPassword: process.env.TURN_PASSWORD || '',
+  disableExternalStun: process.env.DISABLE_EXTERNAL_STUN === 'true',
+  sslCert: process.env.SSL_CERT || '',
+  sslKey: process.env.SSL_KEY || '',
   clientDistDir: path.resolve(__dirname, '../../client/dist'),
 };

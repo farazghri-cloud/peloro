@@ -38,17 +38,21 @@ router.get('/', (req: AuthRequest, res: Response) => {
 });
 
 router.get('/ice-servers', (req: AuthRequest, res: Response) => {
-  const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-  ];
+  const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [];
 
+  // Prioritize local/self-hosted STUN & TURN first (essential for offline/Iran intranet speed!)
   if (config.turnUrls) {
     const urls = config.turnUrls
       .split(',')
       .map((u) => u.trim())
       .filter(Boolean);
+
+    // Derive local STUN server from first TURN host if not explicitly listed
+    const firstTurn = urls.find((u) => u.startsWith('turn:'));
+    if (firstTurn) {
+      const stunUrl = firstTurn.replace(/^turn:/, 'stun:').replace(/\?.*$/, '');
+      iceServers.push({ urls: stunUrl });
+    }
 
     if (urls.length > 0) {
       if (config.turnSecret) {
@@ -68,6 +72,14 @@ router.get('/ice-servers', (req: AuthRequest, res: Response) => {
         });
       }
     }
+  }
+
+  if (!config.disableExternalStun) {
+    iceServers.push(
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' }
+    );
   }
 
   res.json({ iceServers });

@@ -1,5 +1,6 @@
 import express from 'express';
 import http from 'http';
+import https from 'https';
 import path from 'path';
 import fs from 'fs';
 import cors from 'cors';
@@ -115,7 +116,21 @@ setInterval(() => {
   }
 }, 15000);
 
-const server = http.createServer(app);
+const useNativeHttps =
+  Boolean(config.sslCert && config.sslKey) &&
+  fs.existsSync(config.sslCert) &&
+  fs.existsSync(config.sslKey);
+
+const server = useNativeHttps
+  ? https.createServer(
+      {
+        cert: fs.readFileSync(config.sslCert),
+        key: fs.readFileSync(config.sslKey),
+      },
+      app
+    )
+  : http.createServer(app);
+
 const io = new SocketServer(server, {
   cors: { origin: true, credentials: true },
   maxHttpBufferSize: 10 * 1024 * 1024,
@@ -126,5 +141,6 @@ const io = new SocketServer(server, {
 setupSocketIO(io);
 
 server.listen(config.port, config.host, () => {
-  console.log(`🚀 Peloro Messenger running on http://${config.host}:${config.port}`);
+  const proto = useNativeHttps ? 'https' : 'http';
+  console.log(`🚀 Peloro Messenger running on ${proto}://${config.host}:${config.port}`);
 });
