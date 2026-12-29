@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bookmark, Megaphone, Users } from 'lucide-react';
+import { Bookmark, Ghost, Megaphone, Users } from 'lucide-react';
 import { getInitials } from '../lib/format';
 
 interface AvatarProps {
@@ -10,6 +10,7 @@ interface AvatarProps {
   isOnline?: boolean;
   type?: 'saved' | 'private' | 'group' | 'channel';
   pulse?: boolean;
+  deleted?: boolean;
 }
 
 export const Avatar: React.FC<AvatarProps> = ({
@@ -20,6 +21,7 @@ export const Avatar: React.FC<AvatarProps> = ({
   isOnline = false,
   type = 'private',
   pulse = false,
+  deleted = false,
 }) => {
   const fontSize = Math.max(12, Math.round(size * 0.36));
 
@@ -34,7 +36,22 @@ export const Avatar: React.FC<AvatarProps> = ({
         animation: pulse ? 'avatarPulse 1.8s infinite' : undefined,
       }}
     >
-      {type === 'saved' ? (
+      {deleted ? (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            borderRadius: '50%',
+            background: 'linear-gradient(135deg, #8c9aa8, #6b7885)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#fff',
+          }}
+        >
+          <Ghost size={Math.round(size * 0.48)} />
+        </div>
+      ) : type === 'saved' ? (
         <div
           style={{
             width: '100%',
@@ -87,7 +104,7 @@ export const Avatar: React.FC<AvatarProps> = ({
         </div>
       )}
 
-      {isOnline && type === 'private' && (
+      {isOnline && type === 'private' && !deleted && (
         <span
           style={{
             position: 'absolute',

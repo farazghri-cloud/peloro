@@ -376,6 +376,52 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     }
   };
 
+  if (chat.isDeletedAccount) {
+    return (
+      <div
+        style={{
+          padding: '14px 16px calc(14px + env(safe-area-inset-bottom, 0px) * 0.42)',
+          textAlign: 'center',
+          background: 'var(--bg-header)',
+          borderTop: '1px solid var(--border-subtle)',
+          color: 'var(--text-secondary)',
+          fontSize: 13.5,
+        }}
+      >
+        {t(lang, 'accountDeletedChatBanner')}
+      </div>
+    );
+  }
+
+  if (chat.blockedByMe && chat.peer) {
+    return (
+      <div
+        style={{
+          padding: '10px 16px calc(10px + env(safe-area-inset-bottom, 0px) * 0.42)',
+          textAlign: 'center',
+          background: 'var(--bg-header)',
+          borderTop: '1px solid var(--border-subtle)',
+        }}
+      >
+        <button
+          type="button"
+          className="btn-primary"
+          style={{ width: '100%', maxWidth: 360 }}
+          onClick={async () => {
+            try {
+              await api.delete(`/api/users/me/blocked/${chat.peer!.id}`);
+              showToast(t(lang, 'unblockUser'));
+            } catch (e: any) {
+              showToast(e.message);
+            }
+          }}
+        >
+          {t(lang, 'unblockUser')}
+        </button>
+      </div>
+    );
+  }
+
   if (!canPost) {
     return (
       <div

@@ -11,6 +11,7 @@ import {
   sanitizeUser,
 } from '../db/database';
 import { authMiddleware, AuthRequest, signToken } from '../middleware/auth';
+import { emitToUser, formatChatForUser } from '../services/chatHelper';
 
 const router = Router();
 
@@ -278,10 +279,29 @@ router.post('/delete-account', authMiddleware, async (req: AuthRequest, res: Res
     return;
   }
 
+  // Find all private DM peers before deleting so we can notify them in real time
+  const dmPeers = queryAll<{ chat_id: string; peer_id: string }>(
+    `SELECT c.id AS chat_id, cm2.user_id AS peer_id
+     FROM chats c
+     JOIN chat_members cm1 ON cm1.chat_id = c.id AND cm1.user_id = ?
+     JOIN chat_members cm2 ON cm2.chat_id = c.id AND cm2.user_id != ?
+     WHERE c.type = 'private'`,
+    req.userId,
+    req.userId
+  );
+
   // Delete personal Saved Messages chat and all user sessions, then delete the user
   runQuery("DELETE FROM chats WHERE type = 'saved' AND owner_id = ?", req.userId);
   runQuery('DELETE FROM sessions WHERE user_id = ?', req.userId);
   runQuery('DELETE FROM users WHERE id = ?', req.userId);
+
+  // Notify every DM peer immediately so their chat turns into "Deleted Account" with gray avatar
+  for (const row of dmPeers) {
+    const updatedChat = formatChatForUser(row.chat_id, row.peer_id);
+    if (updatedChat) {
+      emitToUser(row.peer_id, 'chat:updated', updatedChat);
+    }
+  }
 
   // If no admin remains on server, promote the earliest remaining user
   const adminLeft = queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users WHERE is_admin = 1');

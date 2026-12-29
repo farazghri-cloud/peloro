@@ -38,7 +38,12 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
   const longPressTriggeredRef = useRef<boolean>(false);
 
   const activities = (activitiesByChat[chat.id] || []).filter((a) => a.expiresAt > Date.now());
-  const displayName = chat.type === 'saved' ? t(lang, 'savedMessages') : chat.title;
+  const displayName =
+    chat.type === 'saved'
+      ? t(lang, 'savedMessages')
+      : chat.isDeletedAccount
+        ? t(lang, 'deletedAccount')
+        : chat.title;
   const isUnread = chat.unreadCount > 0 || chat.unreadMark;
 
   const renderPreview = () => {
@@ -196,8 +201,9 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
           url={chat.avatarUrl}
           color={chat.avatarColor}
           size={50}
-          isOnline={Boolean(chat.peer?.isOnline)}
+          isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
           type={chat.type}
+          deleted={Boolean(chat.isDeletedAccount)}
         />
 
         <div className="chat-info">
@@ -255,8 +261,9 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
                 url={chat.avatarUrl}
                 color={chat.avatarColor}
                 size={48}
-                isOnline={Boolean(chat.peer?.isOnline)}
+                isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
                 type={chat.type}
+                deleted={Boolean(chat.isDeletedAccount)}
               />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 15.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>

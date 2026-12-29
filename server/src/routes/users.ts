@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { normalizePhone, queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
+import { emitToUser, formatChatForUser } from '../services/chatHelper';
 
 const router = Router();
 router.use(authMiddleware);
@@ -152,18 +153,39 @@ router.get('/me/blocked', (req: AuthRequest, res: Response) => {
   res.json({ blocked: rows.map(sanitizeUser) });
 });
 
+function notifyPrivateChatBlockChange(userA: string, userB: string) {
+  const dm = queryOne<{ id: string }>(
+    `SELECT c.id FROM chats c
+     JOIN chat_members m1 ON m1.chat_id = c.id AND m1.user_id = ?
+     JOIN chat_members m2 ON m2.chat_id = c.id AND m2.user_id = ?
+     WHERE c.type = 'private' LIMIT 1`,
+    userA,
+    userB
+  );
+  if (dm) {
+    const forA = formatChatForUser(dm.id, userA);
+    const forB = formatChatForUser(dm.id, userB);
+    if (forA) emitToUser(userA, 'chat:updated', forA);
+    if (forB) emitToUser(userB, 'chat:updated', forB);
+  }
+}
+
 router.post('/me/blocked/:targetId', (req: AuthRequest, res: Response) => {
+  const targetId = String(req.params.targetId);
   runQuery(
     'INSERT OR IGNORE INTO blocked_users (user_id, blocked_id, created_at) VALUES (?, ?, ?)',
     req.userId,
-    req.params.targetId,
+    targetId,
     Date.now()
   );
+  notifyPrivateChatBlockChange(req.userId!, targetId);
   res.json({ ok: true });
 });
 
 router.delete('/me/blocked/:targetId', (req: AuthRequest, res: Response) => {
-  runQuery('DELETE FROM blocked_users WHERE user_id = ? AND blocked_id = ?', req.userId, req.params.targetId);
+  const targetId = String(req.params.targetId);
+  runQuery('DELETE FROM blocked_users WHERE user_id = ? AND blocked_id = ?', req.userId, targetId);
+  notifyPrivateChatBlockChange(req.userId!, targetId);
   res.json({ ok: true });
 });
 

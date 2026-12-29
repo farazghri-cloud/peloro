@@ -73,6 +73,7 @@ export const Modals: React.FC = () => {
   const [profBio, setProfBio] = useState(user?.bio || '');
   const [profPhone, setProfPhone] = useState(user?.phone || '');
   const [sessions, setSessions] = useState<any[]>([]);
+  const [blockedList, setBlockedList] = useState<User[]>([]);
   const [curPass, setCurPass] = useState('');
   const [newPass, setNewPass] = useState('');
 
@@ -111,6 +112,7 @@ export const Modals: React.FC = () => {
       setShowDeleteAccount(false);
       setDeletePass('');
       api.get('/api/auth/sessions').then((r) => setSessions(r.sessions || [])).catch(() => {});
+      api.get('/api/users/me/blocked').then((r) => setBlockedList(r.blocked || [])).catch(() => {});
     }
     if (activeModal === 'calls') {
       api.get('/api/calls').then((r) => setCallHistory(r.calls || [])).catch(() => {});
@@ -772,6 +774,48 @@ export const Modals: React.FC = () => {
                       </div>
                     ))}
                   </div>
+
+                  {/* Blocked Users List */}
+                  {blockedList.length > 0 && (
+                    <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
+                      <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 8 }}>
+                        {t(lang, 'blockedUsers')} ({blockedList.length})
+                      </div>
+                      {blockedList.map((bu) => (
+                        <div
+                          key={bu.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '8px 10px',
+                            background: 'var(--bg-surface)',
+                            borderRadius: 10,
+                            marginBottom: 6,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <Avatar name={bu.displayName} url={bu.avatarUrl} color={bu.avatarColor} size={34} />
+                            <div>
+                              <div style={{ fontSize: 13.5, fontWeight: 600 }}>{bu.displayName}</div>
+                              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>@{bu.username}</div>
+                            </div>
+                          </div>
+                          <button
+                            className="btn-secondary"
+                            style={{ padding: '5px 10px', fontSize: 12 }}
+                            onClick={async () => {
+                              await api.delete(`/api/users/me/blocked/${bu.id}`);
+                              setBlockedList((prev) => prev.filter((x) => x.id !== bu.id));
+                              showToast(t(lang, 'unblockUser'));
+                            }}
+                          >
+                            {t(lang, 'unblockUser')}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Delete Account Section */}
                   <div

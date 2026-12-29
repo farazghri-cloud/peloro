@@ -207,6 +207,10 @@ export function formatChatForUser(chatId: string, userId: string): any {
   const memberCount = memberCountRow?.cnt || 0;
 
   let peer: any = null;
+  let isDeletedAccount = false;
+  let blockedByMe = false;
+  let blockedByPeer = false;
+
   if (chat.type === 'private') {
     const peerRow = queryOne(
       `SELECT u.* FROM chat_members cm
@@ -215,7 +219,28 @@ export function formatChatForUser(chatId: string, userId: string): any {
       chatId,
       userId
     );
-    peer = sanitizeUser(peerRow);
+    if (!peerRow) {
+      isDeletedAccount = true;
+    } else {
+      peer = sanitizeUser(peerRow);
+      blockedByMe = Boolean(
+        queryOne('SELECT 1 FROM blocked_users WHERE user_id = ? AND blocked_id = ?', userId, peer.id)
+      );
+      blockedByPeer = Boolean(
+        queryOne('SELECT 1 FROM blocked_users WHERE user_id = ? AND blocked_id = ?', peer.id, userId)
+      );
+      if (blockedByPeer) {
+        // Exactly like Telegram: blocked users see gray avatar, hidden bio, and "last seen a long time ago"
+        peer = {
+          ...peer,
+          avatarUrl: '',
+          avatarColor: '#7c8a99',
+          isOnline: false,
+          lastSeen: 0,
+          bio: '',
+        };
+      }
+    }
   }
 
   const clearedBefore = membership.cleared_before || 0;
@@ -282,7 +307,12 @@ export function formatChatForUser(chatId: string, userId: string): any {
     username: chat.type === 'private' ? peer?.username || '' : chat.username || '',
     description: chat.type === 'private' ? peer?.bio || '' : chat.description || '',
     avatarUrl: chat.type === 'private' ? peer?.avatarUrl || '' : chat.avatar_url || '',
-    avatarColor: chat.type === 'private' ? peer?.avatarColor || '#65aadd' : chat.avatar_color || '#65aadd',
+    avatarColor:
+      chat.type === 'private'
+        ? isDeletedAccount || blockedByPeer
+          ? '#7c8a99'
+          : peer?.avatarColor || '#7c8a99'
+        : chat.avatar_color || '#65aadd',
     inviteCode: chat.invite_code || '',
     ownerId: chat.owner_id || '',
     autoDeleteSeconds: chat.auto_delete_seconds || 0,
@@ -294,6 +324,9 @@ export function formatChatForUser(chatId: string, userId: string): any {
     folder: membership.folder || '',
     unreadMark: Boolean(membership.unread_mark),
     unreadCount: unreadRow?.cnt || 0,
+    isDeletedAccount,
+    blockedByMe,
+    blockedByPeer,
     peer,
     lastMessage,
     pinnedMessages: pinnedRows.map((p) => formatMessage(p, userId)),

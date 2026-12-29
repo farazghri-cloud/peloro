@@ -114,10 +114,15 @@ export const RightDrawer: React.FC = () => {
     setRightDrawer('none');
   };
 
-  const handleBlock = async () => {
+  const handleToggleBlock = async () => {
     if (!chat.peer) return;
-    await api.post(`/api/users/me/blocked/${chat.peer.id}`);
-    showToast(t(lang, 'blockUser'));
+    if (chat.blockedByMe) {
+      await api.delete(`/api/users/me/blocked/${chat.peer.id}`);
+      showToast(t(lang, 'unblockUser'));
+    } else {
+      await api.post(`/api/users/me/blocked/${chat.peer.id}`);
+      showToast(t(lang, 'blockUser'));
+    }
   };
 
   const handleAddMember = async (uid: string) => {
@@ -200,24 +205,37 @@ export const RightDrawer: React.FC = () => {
         {/* Header Profile */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 8 }}>
           <Avatar
-            name={chat.type === 'saved' ? t(lang, 'savedMessages') : chat.title}
+            name={
+              chat.type === 'saved'
+                ? t(lang, 'savedMessages')
+                : chat.isDeletedAccount
+                  ? t(lang, 'deletedAccount')
+                  : chat.title
+            }
             url={chat.avatarUrl}
             color={chat.avatarColor}
             size={84}
-            isOnline={Boolean(chat.peer?.isOnline)}
+            isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
             type={chat.type}
+            deleted={Boolean(chat.isDeletedAccount)}
           />
           <div style={{ fontWeight: 700, fontSize: 18 }}>
-            {chat.type === 'saved' ? t(lang, 'savedMessages') : chat.title}
+            {chat.type === 'saved'
+              ? t(lang, 'savedMessages')
+              : chat.isDeletedAccount
+                ? t(lang, 'deletedAccount')
+                : chat.title}
           </div>
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-            {chat.type === 'private' && chat.peer
-              ? formatLastSeen(chat.peer.lastSeen, chat.peer.isOnline, lang)
-              : chat.type === 'channel'
-                ? `${chat.memberCount} ${t(lang, 'subscribers')}`
-                : chat.type === 'group'
-                  ? `${chat.memberCount} ${t(lang, 'members')}`
-                  : 'Cloud Storage'}
+            {chat.isDeletedAccount || chat.blockedByPeer
+              ? t(lang, 'lastSeenLongTimeAgo')
+              : chat.type === 'private' && chat.peer
+                ? formatLastSeen(chat.peer.lastSeen, chat.peer.isOnline, lang)
+                : chat.type === 'channel'
+                  ? `${chat.memberCount} ${t(lang, 'subscribers')}`
+                  : chat.type === 'group'
+                    ? `${chat.memberCount} ${t(lang, 'members')}`
+                    : 'Cloud Storage'}
           </div>
         </div>
 
@@ -385,10 +403,10 @@ export const RightDrawer: React.FC = () => {
             <Trash2 size={17} />
             {t(lang, 'clearHistory')}
           </button>
-          {chat.type === 'private' && chat.peer && (
-            <button className="popover-item danger" onClick={handleBlock}>
+          {chat.type === 'private' && chat.peer && !chat.isDeletedAccount && (
+            <button className={`popover-item ${chat.blockedByMe ? '' : 'danger'}`} onClick={handleToggleBlock}>
               <Ban size={17} />
-              {t(lang, 'blockUser')}
+              {chat.blockedByMe ? t(lang, 'unblockUser') : t(lang, 'blockUser')}
             </button>
           )}
           {(chat.type === 'group' || chat.type === 'channel') && (

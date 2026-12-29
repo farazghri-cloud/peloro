@@ -390,7 +390,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
   onPresence: (userId, isOnline, lastSeen) => {
     set((s) => ({
       chats: s.chats.map((c) =>
-        c.peer?.id === userId
+        c.peer?.id === userId && !c.blockedByPeer && !c.isDeletedAccount
           ? { ...c, peer: { ...c.peer, isOnline, lastSeen } }
           : c
       ),

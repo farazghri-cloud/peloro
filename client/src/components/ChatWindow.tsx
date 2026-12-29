@@ -201,9 +201,17 @@ export const ChatWindow: React.FC = () => {
     );
   }
 
-  const displayName = chat.type === 'saved' ? t(lang, 'savedMessages') : chat.title;
+  const displayName =
+    chat.type === 'saved'
+      ? t(lang, 'savedMessages')
+      : chat.isDeletedAccount
+        ? t(lang, 'deletedAccount')
+        : chat.title;
 
   const renderSubtitle = () => {
+    if (chat.isDeletedAccount || chat.blockedByPeer) {
+      return <span>{t(lang, 'lastSeenLongTimeAgo')}</span>;
+    }
     if (activities.length > 0) {
       const a = activities[0];
       const actText =
@@ -273,8 +281,9 @@ export const ChatWindow: React.FC = () => {
               url={chat.avatarUrl}
               color={chat.avatarColor}
               size={38}
-              isOnline={Boolean(chat.peer?.isOnline)}
+              isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
               type={chat.type}
+              deleted={Boolean(chat.isDeletedAccount)}
             />
 
             <div className="chat-header-meta">
@@ -284,7 +293,7 @@ export const ChatWindow: React.FC = () => {
           </div>
 
           <div className="chat-header-actions">
-            {chat.type === 'private' && chat.peer && (
+            {chat.type === 'private' && chat.peer && !chat.isDeletedAccount && !chat.blockedByMe && (
               <>
                 <button className="icon-btn" onClick={() => initiateCall('voice')} title={t(lang, 'voiceCall')}>
                   <Phone size={19} />

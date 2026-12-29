@@ -114,6 +114,9 @@ export interface Chat {
   folder: string;
   unreadMark: boolean;
   unreadCount: number;
+  isDeletedAccount?: boolean;
+  blockedByMe?: boolean;
+  blockedByPeer?: boolean;
   peer: User | null;
   lastMessage: Message | null;
   pinnedMessages: Message[];
