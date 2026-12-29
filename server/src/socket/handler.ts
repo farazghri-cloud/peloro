@@ -124,6 +124,21 @@ export function setupSocketIO(io: SocketServer) {
     runQuery('UPDATE users SET is_online = 1, last_seen = ? WHERE id = ?', now, userId);
     io.emit('user:presence', { userId, isOnline: true, lastSeen: now });
 
+    // If user just opened/reconnected while a call is ringing for them, deliver the incoming call immediately!
+    const pendingCallId = userInCall.get(userId);
+    if (pendingCallId) {
+      const pendingCall = activeCalls.get(pendingCallId);
+      if (pendingCall && pendingCall.status === 'ringing' && pendingCall.calleeId === userId) {
+        const caller = sanitizeUser(queryOne('SELECT * FROM users WHERE id = ?', pendingCall.callerId));
+        socket.emit('call:incoming', {
+          callId: pendingCall.id,
+          chatId: pendingCall.chatId,
+          callType: pendingCall.callType,
+          peer: caller,
+        });
+      }
+    }
+
     // Track which chat this socket is actively viewing in foreground (suppresses redundant push!)
     socket.on('chat:active', (data: { chatId: string | null }) => {
       setSocketActiveChat(socket.id, data?.chatId || null);
@@ -266,8 +281,9 @@ export function setupSocketIO(io: SocketServer) {
       }).catch(() => {});
     });
 
-    socket.on('call:accept', (data: { callId: string }) => {
-      const call = activeCalls.get(data?.callId);
+    socket.on('call:accept', (data: { callId?: string }) => {
+      const lookupId = (data?.callId && activeCalls.has(data.callId) ? data.callId : userInCall.get(userId)) || '';
+      const call = activeCalls.get(lookupId);
       if (!call || call.calleeId !== userId) return;
       if (call.timeout) clearTimeout(call.timeout);
 

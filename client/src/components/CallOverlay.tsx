@@ -19,7 +19,7 @@ import { api } from '../lib/api';
 import { connectSocket } from '../lib/socket';
 import { sounds } from '../lib/sounds';
 import { formatDuration } from '../lib/format';
-import { clearPreAcquiredMedia, consumePreAcquiredCallMedia } from '../lib/callMedia';
+import { clearPreAcquiredMedia, consumePreAcquiredCallMedia, startPreAcquireCallMedia } from '../lib/callMedia';
 import { Avatar } from './Avatar';
 
 export const CallOverlay: React.FC = () => {
@@ -27,6 +27,7 @@ export const CallOverlay: React.FC = () => {
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const localStreamPromiseRef = useRef<Promise<{ stream: MediaStream; withVideo: boolean }> | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
@@ -91,6 +92,7 @@ export const CallOverlay: React.FC = () => {
       localStreamRef.current.getTracks().forEach((tr) => tr.stop());
       localStreamRef.current = null;
     }
+    localStreamPromiseRef.current = null;
     if (screenStreamRef.current) {
       screenStreamRef.current.getTracks().forEach((tr) => tr.stop());
       screenStreamRef.current = null;
@@ -126,53 +128,62 @@ export const CallOverlay: React.FC = () => {
     return () => cleanupMedia();
   }, []);
 
+  const ensureLocalStream = (withVideo: boolean): Promise<{ stream: MediaStream; withVideo: boolean }> => {
+    if (localStreamRef.current && localStreamRef.current.getTracks().some((t) => t.readyState === 'live')) {
+      return Promise.resolve({
+        stream: localStreamRef.current,
+        withVideo: localStreamRef.current.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled),
+      });
+    }
+    if (localStreamPromiseRef.current) {
+      return localStreamPromiseRef.current;
+    }
+    const p = consumePreAcquiredCallMedia(withVideo)
+      .then((res) => {
+        if (!useStore.getState().activeCall) {
+          res.stream.getTracks().forEach((tr) => tr.stop());
+          throw new Error('Call ended');
+        }
+        localStreamRef.current = res.stream;
+        setVideoEnabled(res.withVideo);
+        requestAnimationFrame(() => attachStreamsToElements());
+        return res;
+      })
+      .finally(() => {
+        if (localStreamPromiseRef.current === p) {
+          localStreamPromiseRef.current = null;
+        }
+      });
+    localStreamPromiseRef.current = p;
+    return p;
+  };
+
   // Show caller's local video preview immediately while ringing for outgoing video calls
   useEffect(() => {
     if (!activeCall || activeCall.direction !== 'outgoing' || activeCall.status !== 'ringing') return;
     if (localStreamRef.current) return;
-    let cancelled = false;
-    consumePreAcquiredCallMedia(activeCall.callType === 'video')
-      .then(({ stream, withVideo }) => {
-        if (cancelled || !useStore.getState().activeCall) {
-          stream.getTracks().forEach((tr) => tr.stop());
-          return;
-        }
-        localStreamRef.current = stream;
-        setVideoEnabled(withVideo);
-        requestAnimationFrame(() => attachStreamsToElements());
-      })
-      .catch(() => {
-        // Handled when peer answers or already reported by initiateCall
-      });
-    return () => {
-      cancelled = true;
-    };
+    ensureLocalStream(activeCall.callType === 'video').catch(() => {});
   }, [activeCall?.direction, activeCall?.status, activeCall?.callType]);
 
   const createPeerConnection = async (callId: string, withVideo: boolean) => {
     if (pcRef.current) return pcRef.current;
 
-    let iceServers: RTCIceServer[] = [
+    // Run ICE server fetch & media acquisition in parallel so getUserMedia stays inside user gesture!
+    const icePromise = api
+      .get<{ iceServers: RTCIceServer[] }>('/api/calls/ice-servers')
+      .then((res) => (res.iceServers?.length ? res.iceServers : null))
+      .catch(() => null);
+
+    const [fetchedIce, acquired] = await Promise.all([icePromise, ensureLocalStream(withVideo)]);
+
+    const iceServers: RTCIceServer[] = fetchedIce || [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
     ];
-    try {
-      const res = await api.get<{ iceServers: RTCIceServer[] }>('/api/calls/ice-servers');
-      if (res.iceServers?.length) iceServers = res.iceServers;
-    } catch {
-      // use default stun
-    }
 
-    let stream = localStreamRef.current;
-    let actualVideo = withVideo;
-    if (!stream || !stream.getTracks().some((t) => t.readyState === 'live')) {
-      const acquired = await consumePreAcquiredCallMedia(withVideo);
-      stream = acquired.stream;
-      actualVideo = acquired.withVideo;
-      localStreamRef.current = stream;
-    } else {
-      actualVideo = stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled);
-    }
+    const stream = acquired.stream;
+    const actualVideo = acquired.withVideo;
+    localStreamRef.current = stream;
 
     setVideoEnabled(actualVideo);
     remoteStreamRef.current = new MediaStream();
@@ -401,10 +412,11 @@ export const CallOverlay: React.FC = () => {
   const handleAccept = async () => {
     sounds.stopRingtone();
     patchActiveCall({ status: 'connecting' });
-    // Unlock audio element synchronously inside the user click gesture (critical for iOS Safari!)
+    // Unlock audio element & start getUserMedia synchronously inside the user tap gesture (critical for iOS Safari!)
     if (remoteAudioRef.current) {
       remoteAudioRef.current.play().catch(() => {});
     }
+    startPreAcquireCallMedia(activeCall.callType === 'video').catch(() => {});
     try {
       await createPeerConnection(activeCall.callId, activeCall.callType === 'video');
       connectSocket().emit('call:accept', { callId: activeCall.callId });
