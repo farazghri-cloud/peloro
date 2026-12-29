@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { queryAll, queryOne, runQuery } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { emitToChat, emitToUser, formatMessage } from '../services/chatHelper';
+import { sendMessagePushNotifications } from '../services/pushService';
 
 const router = Router();
 router.use(authMiddleware);
@@ -181,6 +182,9 @@ router.post('/chats/:chatId/messages', (req: AuthRequest, res: Response) => {
   for (const m of members) {
     emitToUser(m.user_id, 'message:new', formatMessage(row, m.user_id));
   }
+
+  // Deliver real background Web Push to recipients (even when their app is closed!)
+  sendMessagePushNotifications(String(chatId), req.userId, formatted);
 
   res.status(201).json({ message: formatted });
 });
@@ -394,9 +398,11 @@ router.post('/messages/:messageId/forward', (req: AuthRequest, res: Response) =>
     created.push(formatMessage(row, req.userId));
 
     const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', targetChatId);
+    const fmt = formatMessage(row, req.userId);
     for (const m of members) {
       emitToUser(m.user_id, 'message:new', formatMessage(row, m.user_id));
     }
+    sendMessagePushNotifications(targetChatId, req.userId, fmt);
   }
 
   res.json({ messages: created });

@@ -14,6 +14,7 @@ import {
 } from '../db/database';
 import { adminMiddleware, authMiddleware, AuthRequest } from '../middleware/auth';
 import { emitToUser, formatChatForUser, formatMessage } from '../services/chatHelper';
+import { sendPushToUser } from '../services/pushService';
 
 const router = Router();
 router.use(authMiddleware, adminMiddleware);
@@ -227,6 +228,12 @@ router.post('/broadcast', (req: AuthRequest, res: Response) => {
     runQuery('UPDATE chats SET updated_at = ? WHERE id = ?', now, sc.id);
     const row = queryOne('SELECT * FROM messages WHERE id = ?', msgId);
     emitToUser(sc.owner_id, 'message:new', formatMessage(row, sc.owner_id));
+    sendPushToUser(sc.owner_id, {
+      title: 'Peloro — اعلان مدیریت',
+      body: content.slice(0, 140),
+      chatId: sc.id,
+      tag: 'peloro-broadcast',
+    }).catch(() => {});
     delivered++;
   }
 

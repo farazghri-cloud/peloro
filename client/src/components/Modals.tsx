@@ -18,9 +18,12 @@ import {
 } from 'lucide-react';
 import {
   getNotificationPermission,
+  isWebPushSubscribed,
   requestMediaPermission,
   requestNotificationPermission,
   showPeloroNotification,
+  subscribeToWebPush,
+  unsubscribeFromWebPush,
 } from '../lib/notifications';
 import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
@@ -71,6 +74,7 @@ export const Modals: React.FC = () => {
   // Settings state
   const [settingsTab, setSettingsTab] = useState<'profile' | 'notifications' | 'appearance' | 'privacy'>('profile');
   const [notifPerm, setNotifPerm] = useState(getNotificationPermission());
+  const [pushSubscribed, setPushSubscribed] = useState(false);
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [deletePass, setDeletePass] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
@@ -430,6 +434,7 @@ export const Modals: React.FC = () => {
                 className={`folder-tab ${settingsTab === 'notifications' ? 'active' : ''}`}
                 onClick={() => {
                   setNotifPerm(getNotificationPermission());
+                  isWebPushSubscribed().then(setPushSubscribed).catch(() => {});
                   setSettingsTab('notifications');
                 }}
               >
@@ -523,7 +528,9 @@ export const Modals: React.FC = () => {
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                           {notifPerm === 'granted'
-                            ? lang === 'fa' ? 'وضعیت مرورگر: مجاز ✓' : 'Browser permission: Granted ✓'
+                            ? pushSubscribed
+                              ? lang === 'fa' ? 'فعال (حتی وقتی برنامه بسته است) ✓' : 'Active (even when app is closed) ✓'
+                              : lang === 'fa' ? 'مجاز ✓ (برای ثبت پس‌زمینه تست بزنید)' : 'Granted ✓ (tap Test to register push)'
                             : notifPerm === 'denied'
                               ? lang === 'fa' ? 'مسدود شده در تنظیمات مرورگر' : 'Blocked in browser settings'
                               : lang === 'fa' ? 'نیازمند اجازه مرورگر' : 'Permission not requested yet'}
@@ -539,7 +546,13 @@ export const Modals: React.FC = () => {
                           setNotifPerm(res);
                           if (res === 'granted') {
                             setNotificationsEnabled(true);
-                            showToast(lang === 'fa' ? 'نوتیفیکیشن فعال شد' : 'Notifications enabled');
+                            const ok = await subscribeToWebPush();
+                            setPushSubscribed(ok);
+                            showToast(
+                              ok
+                                ? lang === 'fa' ? 'نوتیفیکیشن پس‌زمینه فعال شد ✓' : 'Background push enabled ✓'
+                                : lang === 'fa' ? 'نوتیفیکیشن فعال شد' : 'Notifications enabled'
+                            );
                           } else {
                             showToast(
                               lang === 'fa'
@@ -549,6 +562,8 @@ export const Modals: React.FC = () => {
                           }
                         } else {
                           setNotificationsEnabled(false);
+                          await unsubscribeFromWebPush();
+                          setPushSubscribed(false);
                         }
                       }}
                     />
@@ -646,6 +661,19 @@ export const Modals: React.FC = () => {
                         setNotifPerm(res);
                         if (res === 'granted') {
                           setNotificationsEnabled(true);
+                          const subOk = await subscribeToWebPush();
+                          setPushSubscribed(subOk);
+                          if (subOk) {
+                            try {
+                              const r = await api.post('/api/push/test');
+                              if (r.ok) {
+                                showToast(lang === 'fa' ? 'پوش آزمایشی از سرور ارسال شد 🔔' : 'Server push sent 🔔');
+                                return;
+                              }
+                            } catch {
+                              // fallback below
+                            }
+                          }
                           showPeloroNotification({
                             title: 'Peloro',
                             body: lang === 'fa' ? 'این یک اعلان آزمایشی از پلورو است 🔔' : 'Test notification from Peloro 🔔',

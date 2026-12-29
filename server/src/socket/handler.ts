@@ -11,6 +11,7 @@ import {
   setSocketServer,
   unregisterUserSocket,
 } from '../services/chatHelper';
+import { sendPushToUser } from '../services/pushService';
 
 interface ActiveCall {
   id: string;
@@ -189,6 +190,14 @@ export function setupSocketIO(io: SocketServer) {
         );
         socket.emit('call:ended', { callId, status: 'missed', durationSeconds: 0 });
         logCallMessage(chatId, userId, callType, 'missed', 0);
+        const callerRow = queryOne<{ display_name: string }>('SELECT display_name FROM users WHERE id = ?', userId);
+        sendPushToUser(targetUserId, {
+          title: callerRow?.display_name || 'Peloro',
+          body: callType === 'video' ? '📹 تماس تصویری بی‌پاسخ' : '📞 تماس صوتی بی‌پاسخ',
+          chatId,
+          tag: `peloro-call-${callId}`,
+          requireInteraction: true,
+        }).catch(() => {});
         return;
       }
 
@@ -231,6 +240,13 @@ export function setupSocketIO(io: SocketServer) {
 
       socket.emit('call:ringing', { callId, chatId, callType, peer: callee });
       emitToUser(targetUserId, 'call:incoming', { callId, chatId, callType, peer: caller });
+      sendPushToUser(targetUserId, {
+        title: caller?.displayName || 'Peloro',
+        body: callType === 'video' ? '📹 تماس تصویری ورودی...' : '📞 تماس صوتی ورودی...',
+        chatId,
+        tag: `peloro-call-${callId}`,
+        requireInteraction: true,
+      }).catch(() => {});
     });
 
     socket.on('call:accept', (data: { callId: string }) => {

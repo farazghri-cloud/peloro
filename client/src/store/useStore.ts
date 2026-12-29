@@ -13,7 +13,12 @@ import {
 import { api, getToken, setToken } from '../lib/api';
 import { connectSocket, disconnectSocket } from '../lib/socket';
 import { sounds } from '../lib/sounds';
-import { showPeloroNotification } from '../lib/notifications';
+import {
+  getNotificationPermission,
+  showPeloroNotification,
+  subscribeToWebPush,
+  unsubscribeFromWebPush,
+} from '../lib/notifications';
 
 const activityTimers = new Map<string, number>();
 
@@ -164,6 +169,16 @@ export const useStore = create<PeloroStore>((set, get) => ({
       const shouldPrompt = !localStorage.getItem('peloro_permissions_prompted');
       set({ user, authChecked: true, showPermissionsModal: shouldPrompt });
       await get().fetchChats();
+      if (get().notificationsEnabled && getNotificationPermission() === 'granted') {
+        subscribeToWebPush().catch(() => {});
+      }
+      // Handle cold-start deep link when user tapped a push notification while app was closed
+      const params = new URLSearchParams(window.location.search);
+      const targetChat = params.get('chat');
+      if (targetChat) {
+        get().selectChat(targetChat).catch(() => {});
+        window.history.replaceState({}, '', '/');
+      }
     } catch {
       setToken('');
       set({ user: null, authChecked: true });
@@ -176,9 +191,13 @@ export const useStore = create<PeloroStore>((set, get) => ({
     const shouldPrompt = !localStorage.getItem('peloro_permissions_prompted');
     set({ user, authChecked: true, showPermissionsModal: shouldPrompt });
     await get().fetchChats();
+    if (get().notificationsEnabled && getNotificationPermission() === 'granted') {
+      subscribeToWebPush().catch(() => {});
+    }
   },
 
   logout: async () => {
+    await unsubscribeFromWebPush();
     try {
       await api.post('/api/auth/logout');
     } catch {

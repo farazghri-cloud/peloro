@@ -17,6 +17,7 @@ import messageRoutes from './routes/messages';
 import uploadRoutes from './routes/upload';
 import callRoutes from './routes/calls';
 import adminRoutes from './routes/admin';
+import pushRoutes from './routes/push';
 import { setupSocketIO } from './socket/handler';
 
 initDatabase();
@@ -68,6 +69,7 @@ app.use('/api', messageRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/calls', callRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/push', pushRoutes);
 
 // Serve built frontend in production (never cache index.html / sw.js / manifest.json so PWA updates instantly!)
 if (fs.existsSync(config.clientDistDir)) {

@@ -9,6 +9,7 @@ import {
   requestMediaPermission,
   requestNotificationPermission,
   showPeloroNotification,
+  subscribeToWebPush,
   triggerInstallPrompt,
 } from '../lib/notifications';
 
@@ -42,9 +43,10 @@ export const PermissionsModal: React.FC = () => {
     setNotifState(res);
     if (res === 'granted') {
       setNotificationsEnabled(true);
+      await subscribeToWebPush();
       showPeloroNotification({
         title: 'Peloro',
-        body: isFa ? 'اعلان‌های پلورو با موفقیت فعال شد!' : 'Peloro notifications enabled!',
+        body: isFa ? 'اعلان‌های پس‌زمینه پلورو با موفقیت فعال شد!' : 'Peloro background notifications enabled!',
       });
     } else if (res === 'unsupported' && isIos && !isStandalone) {
       showToast(
@@ -72,7 +74,10 @@ export const PermissionsModal: React.FC = () => {
     try {
       const n = await requestNotificationPermission();
       setNotifState(n);
-      if (n === 'granted') setNotificationsEnabled(true);
+      if (n === 'granted') {
+        setNotificationsEnabled(true);
+        await subscribeToWebPush();
+      }
 
       const mediaOk = await requestMediaPermission('both');
       if (mediaOk) {

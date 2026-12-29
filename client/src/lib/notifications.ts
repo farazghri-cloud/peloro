@@ -1,3 +1,5 @@
+import { api } from './api';
+
 let swRegistration: ServiceWorkerRegistration | null = null;
 let deferredInstallPrompt: any = null;
 
@@ -60,6 +62,79 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   }
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = window.atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    out[i] = raw.charCodeAt(i);
+  }
+  return out;
+}
+
+export async function subscribeToWebPush(): Promise<boolean> {
+  if (
+    typeof window === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    !('PushManager' in window) ||
+    getNotificationPermission() !== 'granted'
+  ) {
+    return false;
+  }
+
+  try {
+    const reg = swRegistration || (await navigator.serviceWorker.ready);
+    swRegistration = reg;
+
+    const { publicKey } = await api.get<{ publicKey: string }>('/api/push/vapid-public-key');
+    if (!publicKey) return false;
+
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
+      });
+    }
+
+    await api.post('/api/push/subscribe', { subscription: sub.toJSON() });
+    return true;
+  } catch (err) {
+    console.warn('Web Push subscribe skipped:', err);
+    return false;
+  }
+}
+
+export async function unsubscribeFromWebPush(): Promise<void> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return;
+  }
+  try {
+    const reg = swRegistration || (await navigator.serviceWorker.ready);
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      await api.post('/api/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
+      await sub.unsubscribe().catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function isWebPushSubscribed(): Promise<boolean> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return false;
+  }
+  try {
+    const reg = swRegistration || (await navigator.serviceWorker.ready);
+    const sub = await reg.pushManager.getSubscription();
+    return Boolean(sub);
+  } catch {
+    return false;
+  }
+}
+
 export async function requestMediaPermission(kind: 'audio' | 'video' | 'both'): Promise<boolean> {
   if (!navigator.mediaDevices?.getUserMedia) return false;
   try {
@@ -93,7 +168,6 @@ export async function showPeloroNotification(opts: {
     data: { chatId: opts.chatId || '' },
   };
 
-  // Prefer ServiceWorker notification (works on iOS 16.4+ PWA & Android & Desktop)
   if (swRegistration && swRegistration.showNotification) {
     try {
       await swRegistration.showNotification(opts.title, options);
