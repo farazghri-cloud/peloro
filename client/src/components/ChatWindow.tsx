@@ -255,59 +255,59 @@ export const ChatWindow: React.FC = () => {
     >
       {/* Top Chat Header */}
       <header className="chat-header">
-        <div className="chat-header-left" onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}>
-          <button
-            className="icon-btn mobile-back-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              setMobileView('list');
-            }}
-          >
-            {lang === 'fa' ? <ArrowRight size={21} /> : <ArrowLeft size={21} />}
-          </button>
+        <div className="chat-header-inner">
+          <div className="chat-header-left" onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}>
+            <button
+              className="icon-btn mobile-back-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setMobileView('list');
+              }}
+            >
+              {lang === 'fa' ? <ArrowRight size={21} /> : <ArrowLeft size={21} />}
+            </button>
 
-          <Avatar
-            name={displayName}
-            url={chat.avatarUrl}
-            color={chat.avatarColor}
-            size={40}
-            isOnline={Boolean(chat.peer?.isOnline)}
-            type={chat.type}
-          />
+            <Avatar
+              name={displayName}
+              url={chat.avatarUrl}
+              color={chat.avatarColor}
+              size={38}
+              isOnline={Boolean(chat.peer?.isOnline)}
+              type={chat.type}
+            />
 
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: 15.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {displayName}
+            <div className="chat-header-meta">
+              <div className="chat-header-title">{displayName}</div>
+              <div className="chat-header-subtitle">{renderSubtitle()}</div>
             </div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{renderSubtitle()}</div>
           </div>
-        </div>
 
-        <div className="chat-header-actions">
-          {chat.type === 'private' && chat.peer && (
-            <>
-              <button className="icon-btn" onClick={() => initiateCall('voice')} title={t(lang, 'voiceCall')}>
-                <Phone size={20} />
-              </button>
-              <button className="icon-btn" onClick={() => initiateCall('video')} title={t(lang, 'videoCall')}>
-                <Video size={20} />
-              </button>
-            </>
-          )}
-          <button
-            className={`icon-btn ${rightDrawer === 'search' ? 'accent' : ''}`}
-            onClick={() => setRightDrawer(rightDrawer === 'search' ? 'none' : 'search')}
-            title={t(lang, 'searchInChat')}
-          >
-            <Search size={20} />
-          </button>
-          <button
-            className={`icon-btn chat-info-btn ${rightDrawer === 'info' ? 'accent' : ''}`}
-            onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}
-            title={t(lang, 'info')}
-          >
-            <Info size={20} />
-          </button>
+          <div className="chat-header-actions">
+            {chat.type === 'private' && chat.peer && (
+              <>
+                <button className="icon-btn" onClick={() => initiateCall('voice')} title={t(lang, 'voiceCall')}>
+                  <Phone size={20} />
+                </button>
+                <button className="icon-btn" onClick={() => initiateCall('video')} title={t(lang, 'videoCall')}>
+                  <Video size={20} />
+                </button>
+              </>
+            )}
+            <button
+              className={`icon-btn ${rightDrawer === 'search' ? 'accent' : ''}`}
+              onClick={() => setRightDrawer(rightDrawer === 'search' ? 'none' : 'search')}
+              title={t(lang, 'searchInChat')}
+            >
+              <Search size={20} />
+            </button>
+            <button
+              className={`icon-btn chat-info-btn ${rightDrawer === 'info' ? 'accent' : ''}`}
+              onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}
+              title={t(lang, 'info')}
+            >
+              <Info size={20} />
+            </button>
+          </div>
         </div>
       </header>
 
