@@ -46,13 +46,18 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Serve uploaded media
+// Serve uploaded media (with explicit audio/mp4 MIME & byte-range support for iOS Safari voice playback)
 app.use(
   '/uploads',
   express.static(config.uploadDir, {
     maxAge: '7d',
-    setHeaders: (res) => {
+    setHeaders: (res, filePath) => {
       res.setHeader('Accept-Ranges', 'bytes');
+      if (filePath.endsWith('.m4a')) {
+        res.setHeader('Content-Type', 'audio/mp4');
+      } else if (filePath.endsWith('.ogg')) {
+        res.setHeader('Content-Type', 'audio/ogg');
+      }
     },
   })
 );

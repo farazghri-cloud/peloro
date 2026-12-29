@@ -37,6 +37,7 @@ import { saveMediaSafely } from './MediaCard';
 import { formatChatDate, formatDuration } from '../lib/format';
 import { getSocket } from '../lib/socket';
 import { sounds } from '../lib/sounds';
+import { startPreAcquireCallMedia } from '../lib/callMedia';
 
 export const Modals: React.FC = () => {
   const {
@@ -375,8 +376,14 @@ export const Modals: React.FC = () => {
     }
   };
 
-  const redial = (rec: CallRecord) => {
+  const redial = async (rec: CallRecord) => {
     if (!rec.peer) return;
+    try {
+      await startPreAcquireCallMedia(rec.callType === 'video');
+    } catch {
+      showToast(t(lang, 'httpsWarning'));
+      return;
+    }
     close();
     sounds.startRingtone(false);
     getSocket()?.emit('call:initiate', {

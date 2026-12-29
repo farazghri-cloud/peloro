@@ -1126,6 +1126,22 @@ a:hover {
   direction: ltr;
 }
 
+.voice-player.compact {
+  min-width: 0 !important;
+  width: 100% !important;
+  gap: 8px;
+  padding: 0;
+}
+
+.voice-player.compact .voice-play-btn {
+  width: 34px;
+  height: 34px;
+}
+
+.voice-player.compact .voice-wave {
+  height: 22px;
+}
+
 .voice-play-btn {
   width: 42px;
   height: 42px;
@@ -1558,7 +1574,7 @@ a:hover {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: calc(28px + env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom));
+  padding: calc(16px + env(safe-area-inset-top, 0px) * 1.28) 20px calc(28px + env(safe-area-inset-bottom, 0px));
 }
 
 .call-video-remote {

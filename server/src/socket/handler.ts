@@ -158,6 +158,16 @@ export function setupSocketIO(io: SocketServer) {
         return;
       }
 
+      // Auto-clean stale call lock if activeCalls entry no longer exists
+      const existingMyCallId = userInCall.get(userId);
+      if (existingMyCallId && !activeCalls.has(existingMyCallId)) {
+        userInCall.delete(userId);
+      }
+      const existingTargetCallId = userInCall.get(targetUserId);
+      if (existingTargetCallId && !activeCalls.has(existingTargetCallId)) {
+        userInCall.delete(targetUserId);
+      }
+
       if (userInCall.has(userId)) {
         socket.emit('call:error', { error: 'You are already in a call' });
         return;
@@ -269,14 +279,16 @@ export function setupSocketIO(io: SocketServer) {
       emitToUser(call.calleeId, 'call:accepted', { callId: call.id });
     });
 
-    socket.on('call:reject', (data: { callId: string }) => {
-      const call = activeCalls.get(data?.callId);
+    socket.on('call:reject', (data: { callId?: string }) => {
+      const lookupId = (data?.callId && activeCalls.has(data.callId) ? data.callId : userInCall.get(userId)) || '';
+      const call = activeCalls.get(lookupId);
       if (!call || (call.calleeId !== userId && call.callerId !== userId)) return;
       finalizeCall(call.id, call.calleeId === userId ? 'rejected' : 'missed');
     });
 
-    socket.on('call:end', (data: { callId: string }) => {
-      const call = activeCalls.get(data?.callId);
+    socket.on('call:end', (data: { callId?: string }) => {
+      const lookupId = (data?.callId && activeCalls.has(data.callId) ? data.callId : userInCall.get(userId)) || '';
+      const call = activeCalls.get(lookupId);
       if (!call || (call.calleeId !== userId && call.callerId !== userId)) return;
       finalizeCall(call.id, call.status === 'connected' ? 'ended' : 'missed');
     });

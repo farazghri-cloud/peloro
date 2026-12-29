@@ -24,6 +24,7 @@ import { MessageComposer } from './MessageComposer';
 import { api } from '../lib/api';
 import { getSocket } from '../lib/socket';
 import { sounds } from '../lib/sounds';
+import { startPreAcquireCallMedia } from '../lib/callMedia';
 
 export const ChatWindow: React.FC = () => {
   const {
@@ -156,10 +157,19 @@ export const ChatWindow: React.FC = () => {
     }
   };
 
-  const initiateCall = (callType: 'voice' | 'video') => {
+  const initiateCall = async (callType: 'voice' | 'video') => {
     if (!chat || chat.type !== 'private' || !chat.peer) return;
     const sock = getSocket();
     if (!sock) return;
+
+    // Acquire mic/camera synchronously inside user click gesture (critical for iOS Safari / PWA!)
+    try {
+      await startPreAcquireCallMedia(callType === 'video');
+    } catch {
+      showToast(t(lang, 'httpsWarning'));
+      return;
+    }
+
     sounds.startRingtone(false);
     sock.emit('call:initiate', {
       chatId: chat.id,

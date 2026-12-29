@@ -91,6 +91,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   const lastTypingEmitRef = useRef<number>(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const voiceStreamRef = useRef<MediaStream | null>(null);
+  const voiceAudioCtxRef = useRef<AudioContext | null>(null);
   const voiceChunksRef = useRef<Blob[]>([]);
   const voiceWaveformRef = useRef<number[]>([]);
   const voiceTimerRef = useRef<number | null>(null);
@@ -123,11 +124,35 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     }
     setShowEmojiPicker(false);
     setShowAttachMenu(false);
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.onstop = null;
+      try {
+        recorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    cleanupVoice();
     setVoicePreview((prev) => {
       if (prev?.url) URL.revokeObjectURL(prev.url);
       return null;
     });
   }, [chat.id]);
+
+  // Ensure mic & AudioContext always release if composer unmounts
+  useEffect(() => {
+    return () => {
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        recorderRef.current.onstop = null;
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      cleanupVoice();
+    };
+  }, []);
 
   // Fetch custom stickers when Stickers tab opens
   useEffect(() => {
@@ -403,10 +428,15 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     voiceTimerRef.current = null;
     analyserIntervalRef.current = null;
     voicePausedRef.current = false;
+    if (voiceAudioCtxRef.current) {
+      voiceAudioCtxRef.current.close().catch(() => {});
+      voiceAudioCtxRef.current = null;
+    }
     if (voiceStreamRef.current) {
       voiceStreamRef.current.getTracks().forEach((tr) => tr.stop());
       voiceStreamRef.current = null;
     }
+    recorderRef.current = null;
     emitActivity('idle');
     setIsRecordingVoice(false);
     setVoicePaused(false);
@@ -431,50 +461,80 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     return sampled;
   };
 
+  const pickBestAudioMime = (): string => {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+      return '';
+    }
+    // Prefer AAC in MP4 first so voices play natively across iPhone Safari, Android & Desktop Chrome!
+    const candidates = [
+      'audio/mp4;codecs=mp4a.40.2',
+      'audio/mp4',
+      'audio/webm;codecs=opus',
+      'audio/webm',
+      'audio/ogg;codecs=opus',
+    ];
+    for (const c of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(c)) return c;
+      } catch {
+        // ignore
+      }
+    }
+    return '';
+  };
+
   const startVoiceRecording = async () => {
     try {
-      if (!navigator.mediaDevices?.getUserMedia) {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
         showToast(t(lang, 'httpsWarning'));
         return;
       }
       discardVoicePreview();
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
       voiceStreamRef.current = stream;
       voiceChunksRef.current = [];
       voiceWaveformRef.current = [];
       voiceElapsedMsRef.current = 0;
       voicePausedRef.current = false;
 
-      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/webm')
-          ? 'audio/webm'
-          : 'audio/mp4';
-
-      const rec = new MediaRecorder(stream, { mimeType: mime });
+      const mime = pickBestAudioMime();
+      let rec: MediaRecorder;
+      try {
+        rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      } catch {
+        rec = new MediaRecorder(stream);
+      }
       recorderRef.current = rec;
       rec.ondataavailable = (ev) => {
-        if (ev.data.size > 0) voiceChunksRef.current.push(ev.data);
+        if (ev.data && ev.data.size > 0) voiceChunksRef.current.push(ev.data);
       };
-      rec.start(200);
 
-      // Web Audio Analyser for real-time waveform bars
+      // Do NOT pass tiny timeslice to rec.start() — iOS Safari produces corrupt fragmented MP4 chunks with timeslice!
+      rec.start();
+
+      // Web Audio Analyser for real-time waveform bars (closed cleanly in cleanupVoice to avoid iOS AudioContext limit!)
       try {
         const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-        const ctx = new AudioCtx();
-        const src = ctx.createMediaStreamSource(stream);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 64;
-        src.connect(analyser);
-        const data = new Uint8Array(analyser.frequencyBinCount);
-        analyserIntervalRef.current = window.setInterval(() => {
-          if (voicePausedRef.current) return;
-          analyser.getByteFrequencyData(data);
-          const avg = data.reduce((a, b) => a + b, 0) / data.length;
-          const level = Math.max(15, Math.min(100, Math.round((avg / 140) * 100)));
-          voiceWaveformRef.current.push(level);
-          setLiveBars((prev) => [...prev.slice(1), level]);
-        }, 120);
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          voiceAudioCtxRef.current = ctx;
+          if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+          const src = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 64;
+          src.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          analyserIntervalRef.current = window.setInterval(() => {
+            if (voicePausedRef.current) return;
+            analyser.getByteFrequencyData(data);
+            const avg = data.reduce((a, b) => a + b, 0) / data.length;
+            const level = Math.max(15, Math.min(100, Math.round((avg / 140) * 100)));
+            voiceWaveformRef.current.push(level);
+            setLiveBars((prev) => [...prev.slice(1), level]);
+          }, 120);
+        }
       } catch {
         // fallback waveform
       }
@@ -490,6 +550,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
         }
       }, 100);
     } catch {
+      cleanupVoice();
       showToast(t(lang, 'httpsWarning'));
     }
   };
@@ -512,23 +573,35 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
         emitActivity('recording_voice');
       }
     } catch {
-      // ignore unsupported pause/resume
+      // Browser doesn't support pause/resume on this codec
     }
   };
 
   const cancelVoiceRecording = () => {
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       recorderRef.current.onstop = null;
-      recorderRef.current.stop();
+      try {
+        recorderRef.current.stop();
+      } catch {
+        // ignore
+      }
     }
     cleanupVoice();
   };
 
   const uploadAndSendVoiceBlob = async (blob: Blob, duration: number, waveform: number[]) => {
-    if (blob.size < 200) return;
+    if (blob.size < 80) return;
     setUploading(true);
     try {
-      const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
+      const mimeLower = (blob.type || '').toLowerCase();
+      const ext =
+        mimeLower.includes('mp4') || mimeLower.includes('m4a') || mimeLower.includes('aac')
+          ? 'm4a'
+          : mimeLower.includes('ogg')
+            ? 'ogg'
+            : mimeLower.includes('wav')
+              ? 'wav'
+              : 'webm';
       const uploaded = await api.upload(blob, `voice-${Date.now()}.${ext}`);
       await api.post(`/api/chats/${chat.id}/messages`, {
         type: 'voice',
@@ -536,7 +609,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
         mediaName: uploaded.name,
         mediaSize: uploaded.size,
         mediaMime: uploaded.mime,
-        mediaDuration: duration,
+        mediaDuration: Math.max(0.5, Number(duration.toFixed(1))),
         mediaWaveform: waveform,
         replyToId: replyToMessage?.id || '',
       });
@@ -549,23 +622,35 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     }
   };
 
-  const stopAndPreviewVoice = () => {
+  const stopRecorderForResult = (onReady: (blob: Blob, duration: number, waveform: number[]) => void) => {
     const rec = recorderRef.current;
     if (!rec || rec.state === 'inactive') {
       cleanupVoice();
       return;
     }
-    const duration = Math.max(1, getCurrentVoiceDurationSec());
+    const duration = Math.max(0.5, getCurrentVoiceDurationSec());
     const sampled = downsampleWaveform(voiceWaveformRef.current);
+    const chosenMime = rec.mimeType || voiceChunksRef.current[0]?.type || 'audio/mp4';
 
     rec.onstop = () => {
-      const blob = new Blob(voiceChunksRef.current, { type: rec.mimeType || 'audio/webm' });
+      const blob = new Blob(voiceChunksRef.current, { type: chosenMime });
       cleanupVoice();
-      if (blob.size < 200) return;
-      const url = URL.createObjectURL(blob);
-      setVoicePreview({ blob, url, duration, waveform: sampled });
+      if (blob.size >= 80) {
+        onReady(blob, duration, sampled);
+      }
     };
-    rec.stop();
+    try {
+      rec.stop();
+    } catch {
+      cleanupVoice();
+    }
+  };
+
+  const stopAndPreviewVoice = () => {
+    stopRecorderForResult((blob, duration, waveform) => {
+      const url = URL.createObjectURL(blob);
+      setVoicePreview({ blob, url, duration, waveform });
+    });
   };
 
   const sendPreviewedVoice = async () => {
@@ -577,20 +662,9 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   };
 
   const stopAndSendVoice = () => {
-    const rec = recorderRef.current;
-    if (!rec || rec.state === 'inactive') {
-      cleanupVoice();
-      return;
-    }
-    const duration = Math.max(1, getCurrentVoiceDurationSec());
-    const sampled = downsampleWaveform(voiceWaveformRef.current);
-
-    rec.onstop = async () => {
-      const blob = new Blob(voiceChunksRef.current, { type: rec.mimeType || 'audio/webm' });
-      cleanupVoice();
-      await uploadAndSendVoiceBlob(blob, duration, sampled);
-    };
-    rec.stop();
+    stopRecorderForResult((blob, duration, waveform) => {
+      uploadAndSendVoiceBlob(blob, duration, waveform);
+    });
   };
 
   const handleSendVideoNote = async (blob: Blob, duration: number) => {
@@ -1043,6 +1117,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
                   src={voicePreview.url}
                   duration={voicePreview.duration}
                   waveform={voicePreview.waveform}
+                  compact
                 />
               </div>
             </div>
