@@ -134,8 +134,8 @@ body,
 #root {
   height: 100%;
   width: 100%;
-  position: fixed;
-  inset: 0;
+  margin: 0;
+  padding: 0;
   overflow: hidden;
   overscroll-behavior: none;
   background: var(--bg-header);
@@ -187,13 +187,13 @@ a:hover {
   background: rgba(127, 145, 164, 0.45);
 }
 
-/* Main App Grid — tracks visualViewport height cleanly on iOS & Android keyboards */
+/* Main App Grid — tracks exact visualViewport rect on iOS & Android keyboards */
 .peloro-app {
   position: fixed;
   top: var(--app-offset-top, 0px);
   left: 0;
   right: 0;
-  height: var(--app-height, 100dvh);
+  height: var(--app-height, 100%);
   width: 100%;
   display: flex;
   overflow: hidden;

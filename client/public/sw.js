@@ -1,4 +1,4 @@
-const CACHE_NAME = 'peloro-pwa-v5';
+const CACHE_NAME = 'peloro-pwa-v6';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
