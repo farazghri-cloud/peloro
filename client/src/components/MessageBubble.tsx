@@ -24,6 +24,7 @@ import { QUICK_REACTIONS } from '../lib/stickers';
 import { Avatar } from './Avatar';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoNotePlayer } from './VideoNotePlayer';
+import { MediaCard } from './MediaCard';
 import { api } from '../lib/api';
 
 interface MessageBubbleProps {
@@ -110,7 +111,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     const el = target as HTMLElement | null;
     if (!el || !el.closest) return false;
     return Boolean(
-      el.closest('button, a, img, video, audio, input, .video-note-wrap, .voice-wave, .msg-reply-box, .msg-spoiler, .reaction-pill')
+      el.closest('button, a, img, video, audio, input, .video-note-wrap, .voice-wave, .msg-reply-box, .msg-spoiler, .reaction-pill, .tg-media-placeholder, .tg-media-save-btn')
     );
   };
 
@@ -323,28 +324,27 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           {/* Media & Body by Type */}
           {message.type === 'image' && message.mediaUrl && (
             <div style={{ marginBottom: message.content ? 6 : 0 }}>
-              <img
+              <MediaCard
+                messageId={message.id}
+                type="image"
                 src={message.mediaUrl}
-                alt={message.mediaName || 'photo'}
-                onClick={() => setLightboxUrl(message.mediaUrl)}
-                style={{
-                  maxWidth: '100%',
-                  maxHeight: 340,
-                  borderRadius: 11,
-                  display: 'block',
-                  cursor: 'zoom-in',
-                }}
+                fileName={message.mediaName}
+                fileSize={message.mediaSize}
+                isMine={isMine}
+                onOpenLightbox={(url) => setLightboxUrl(url)}
               />
             </div>
           )}
 
           {message.type === 'video' && message.mediaUrl && (
             <div style={{ marginBottom: message.content ? 6 : 0 }}>
-              <video
+              <MediaCard
+                messageId={message.id}
+                type="video"
                 src={message.mediaUrl}
-                controls
-                playsInline
-                style={{ maxWidth: '100%', maxHeight: 340, borderRadius: 11, display: 'block', background: '#000' }}
+                fileName={message.mediaName}
+                fileSize={message.mediaSize}
+                isMine={isMine}
               />
             </div>
           )}
@@ -652,6 +652,18 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 <Copy size={16} />
                 {t(lang, 'copy')}
               </button>
+            )}
+            {message.mediaUrl && (
+              <a
+                href={message.mediaUrl}
+                download={message.mediaName || `peloro-${message.type}`}
+                className="popover-item"
+                style={{ textDecoration: 'none', color: 'inherit' }}
+                onClick={() => setMenuPos(null)}
+              >
+                <Download size={16} />
+                {lang === 'fa' ? 'ذخیره در دستگاه' : 'Save to device'}
+              </a>
             )}
             <button
               className="popover-item"

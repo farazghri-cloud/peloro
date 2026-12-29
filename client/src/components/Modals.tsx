@@ -3,6 +3,7 @@ import {
   Bell,
   Camera,
   Check,
+  Download,
   Mic,
   Phone,
   PhoneIncoming,
@@ -56,6 +57,10 @@ export const Modals: React.FC = () => {
     setNotificationsEnabled,
     notificationPreview,
     setNotificationPreview,
+    autoDownloadPhotos,
+    setAutoDownloadPhotos,
+    autoDownloadVideos,
+    setAutoDownloadVideos,
     setShowPermissionsModal,
     setActiveCall,
     logout,
@@ -332,18 +337,30 @@ export const Modals: React.FC = () => {
       {/* Image Lightbox */}
       {lightboxUrl && (
         <div className="modal-backdrop" onClick={() => setLightboxUrl(null)} style={{ zIndex: 600 }}>
-          <button
-            className="icon-btn"
-            style={{ position: 'fixed', top: 18, insetInlineEnd: 18, color: '#fff', background: 'rgba(0,0,0,0.5)' }}
-            onClick={() => setLightboxUrl(null)}
-          >
-            <X size={24} />
-          </button>
+          <div style={{ position: 'fixed', top: 'calc(16px + env(safe-area-inset-top, 0px))', insetInlineEnd: 16, display: 'flex', gap: 8, zIndex: 605 }}>
+            <a
+              href={lightboxUrl}
+              download="peloro-photo.jpg"
+              onClick={(e) => e.stopPropagation()}
+              className="icon-btn"
+              style={{ color: '#fff', background: 'rgba(0,0,0,0.55)', textDecoration: 'none' }}
+              title={lang === 'fa' ? 'ذخیره تصویر' : 'Save photo'}
+            >
+              <Download size={21} />
+            </a>
+            <button
+              className="icon-btn"
+              style={{ color: '#fff', background: 'rgba(0,0,0,0.55)' }}
+              onClick={() => setLightboxUrl(null)}
+            >
+              <X size={24} />
+            </button>
+          </div>
           <img
             src={lightboxUrl}
             alt=""
             onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: '94vw', maxHeight: '90vh', borderRadius: 12, boxShadow: 'var(--shadow)' }}
+            style={{ maxWidth: '94vw', maxHeight: '88vh', borderRadius: 12, boxShadow: 'var(--shadow)' }}
           />
         </div>
       )}
@@ -571,6 +588,48 @@ export const Modals: React.FC = () => {
                       type="checkbox"
                       checked={soundEnabled}
                       onChange={(e) => setSoundEnabled(e.target.checked)}
+                    />
+                  </label>
+
+                  <label
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderRadius: 12,
+                      padding: 12,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span style={{ fontSize: 14 }}>
+                      {lang === 'fa' ? 'دانلود خودکار عکس‌ها' : 'Auto-download photos'}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={autoDownloadPhotos}
+                      onChange={(e) => setAutoDownloadPhotos(e.target.checked)}
+                    />
+                  </label>
+
+                  <label
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderRadius: 12,
+                      padding: 12,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span style={{ fontSize: 14 }}>
+                      {lang === 'fa' ? 'دانلود خودکار ویدیوها' : 'Auto-download videos'}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={autoDownloadVideos}
+                      onChange={(e) => setAutoDownloadVideos(e.target.checked)}
                     />
                   </label>
 

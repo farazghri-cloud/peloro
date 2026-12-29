@@ -49,6 +49,8 @@ interface PeloroStore {
   soundEnabled: boolean;
   notificationsEnabled: boolean;
   notificationPreview: boolean;
+  autoDownloadPhotos: boolean;
+  autoDownloadVideos: boolean;
   mobileView: 'list' | 'chat';
   toast: string | null;
 
@@ -84,6 +86,8 @@ interface PeloroStore {
   setSoundEnabled: (enabled: boolean) => void;
   setNotificationsEnabled: (enabled: boolean) => void;
   setNotificationPreview: (enabled: boolean) => void;
+  setAutoDownloadPhotos: (enabled: boolean) => void;
+  setAutoDownloadVideos: (enabled: boolean) => void;
   setMobileView: (view: 'list' | 'chat') => void;
   setActiveCall: (call: ActiveCallState | null) => void;
   patchActiveCall: (patch: Partial<ActiveCallState>) => void;
@@ -96,6 +100,8 @@ const savedLang = (localStorage.getItem('peloro_lang') as LangCode) || 'fa';
 const savedSound = localStorage.getItem('peloro_sound') !== 'false';
 const savedNotif = localStorage.getItem('peloro_notifications') !== 'false';
 const savedPreview = localStorage.getItem('peloro_notif_preview') !== 'false';
+const savedAutoPhoto = localStorage.getItem('peloro_auto_dl_photo') === 'true';
+const savedAutoVideo = localStorage.getItem('peloro_auto_dl_video') === 'true';
 sounds.enabled = savedSound;
 
 function sortChats(chats: Chat[]): Chat[] {
@@ -141,6 +147,8 @@ export const useStore = create<PeloroStore>((set, get) => ({
   soundEnabled: savedSound,
   notificationsEnabled: savedNotif,
   notificationPreview: savedPreview,
+  autoDownloadPhotos: savedAutoPhoto,
+  autoDownloadVideos: savedAutoVideo,
   mobileView: 'list',
   toast: null,
 
@@ -464,6 +472,14 @@ export const useStore = create<PeloroStore>((set, get) => ({
   setNotificationPreview: (notificationPreview) => {
     localStorage.setItem('peloro_notif_preview', String(notificationPreview));
     set({ notificationPreview });
+  },
+  setAutoDownloadPhotos: (autoDownloadPhotos) => {
+    localStorage.setItem('peloro_auto_dl_photo', String(autoDownloadPhotos));
+    set({ autoDownloadPhotos });
+  },
+  setAutoDownloadVideos: (autoDownloadVideos) => {
+    localStorage.setItem('peloro_auto_dl_video', String(autoDownloadVideos));
+    set({ autoDownloadVideos });
   },
   setMobileView: (mobileView) => set({ mobileView }),
   setActiveCall: (activeCall) => set({ activeCall }),
