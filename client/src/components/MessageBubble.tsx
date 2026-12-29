@@ -24,7 +24,7 @@ import { QUICK_REACTIONS } from '../lib/stickers';
 import { Avatar } from './Avatar';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoNotePlayer } from './VideoNotePlayer';
-import { MediaCard } from './MediaCard';
+import { FileCard, MediaCard, saveMediaSafely } from './MediaCard';
 import { api } from '../lib/api';
 
 interface MessageBubbleProps {
@@ -111,7 +111,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     const el = target as HTMLElement | null;
     if (!el || !el.closest) return false;
     return Boolean(
-      el.closest('button, a, img, video, audio, input, .video-note-wrap, .voice-wave, .msg-reply-box, .msg-spoiler, .reaction-pill, .tg-media-placeholder, .tg-media-save-btn')
+      el.closest('button, a, img, video, audio, input, .video-note-wrap, .voice-wave, .msg-reply-box, .msg-spoiler, .reaction-pill, .tg-media-placeholder, .tg-file-card')
     );
   };
 
@@ -369,52 +369,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           )}
 
           {message.type === 'file' && message.mediaUrl && (
-            <a
-              href={message.mediaUrl}
-              download={message.mediaName || 'file'}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                textDecoration: 'none',
-                color: 'inherit',
-                minWidth: 210,
-                padding: '4px 2px',
-              }}
-            >
-              <div
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 12,
-                  background: 'var(--accent-bright)',
-                  color: '#fff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <FileText size={22} />
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div
-                  style={{
-                    fontWeight: 600,
-                    fontSize: 13.5,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {message.mediaName || t(lang, 'file')}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  {formatFileSize(message.mediaSize)}
-                </div>
-              </div>
-              <Download size={18} color="var(--accent-bright)" />
-            </a>
+            <FileCard
+              messageId={message.id}
+              src={message.mediaUrl}
+              fileName={message.mediaName}
+              fileSize={message.mediaSize}
+              isMine={isMine}
+            />
           )}
 
           {message.type === 'sticker' && (
@@ -654,16 +615,17 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               </button>
             )}
             {message.mediaUrl && (
-              <a
-                href={message.mediaUrl}
-                download={message.mediaName || `peloro-${message.type}`}
+              <button
+                type="button"
                 className="popover-item"
-                style={{ textDecoration: 'none', color: 'inherit' }}
-                onClick={() => setMenuPos(null)}
+                onClick={() => {
+                  setMenuPos(null);
+                  saveMediaSafely(message.mediaUrl, message.mediaName || `peloro-${message.type}`);
+                }}
               >
                 <Download size={16} />
                 {lang === 'fa' ? 'ذخیره در دستگاه' : 'Save to device'}
-              </a>
+              </button>
             )}
             <button
               className="popover-item"

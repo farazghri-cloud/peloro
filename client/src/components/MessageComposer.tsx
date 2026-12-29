@@ -169,9 +169,10 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
       const uploaded = await api.upload(file, file.name);
       let type: string = 'file';
       if (!forceFile) {
-        if (file.type.startsWith('image/')) type = 'image';
-        else if (file.type.startsWith('video/')) type = 'video';
-        else if (file.type.startsWith('audio/')) type = 'audio';
+        const lower = (file.name || '').toLowerCase();
+        if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|heic|heif)$/.test(lower)) type = 'image';
+        else if (file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/.test(lower)) type = 'video';
+        else if (file.type.startsWith('audio/') || /\.(mp3|m4a|ogg|wav|aac)$/.test(lower)) type = 'audio';
       }
       await api.post(`/api/chats/${chat.id}/messages`, {
         type,

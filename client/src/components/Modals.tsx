@@ -27,6 +27,7 @@ import { t } from '../i18n/translations';
 import { api } from '../lib/api';
 import { CallRecord, ThemeMode, User, WallpaperStyle } from '../types';
 import { Avatar } from './Avatar';
+import { saveMediaSafely } from './MediaCard';
 import { formatChatDate, formatDuration } from '../lib/format';
 import { getSocket } from '../lib/socket';
 import { sounds } from '../lib/sounds';
@@ -338,16 +339,18 @@ export const Modals: React.FC = () => {
       {lightboxUrl && (
         <div className="modal-backdrop" onClick={() => setLightboxUrl(null)} style={{ zIndex: 600 }}>
           <div style={{ position: 'fixed', top: 'calc(16px + env(safe-area-inset-top, 0px))', insetInlineEnd: 16, display: 'flex', gap: 8, zIndex: 605 }}>
-            <a
-              href={lightboxUrl}
-              download="peloro-photo.jpg"
-              onClick={(e) => e.stopPropagation()}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                saveMediaSafely(lightboxUrl, 'peloro-photo.jpg');
+              }}
               className="icon-btn"
-              style={{ color: '#fff', background: 'rgba(0,0,0,0.55)', textDecoration: 'none' }}
+              style={{ color: '#fff', background: 'rgba(0,0,0,0.55)' }}
               title={lang === 'fa' ? 'ذخیره تصویر' : 'Save photo'}
             >
               <Download size={21} />
-            </a>
+            </button>
             <button
               className="icon-btn"
               style={{ color: '#fff', background: 'rgba(0,0,0,0.55)' }}
