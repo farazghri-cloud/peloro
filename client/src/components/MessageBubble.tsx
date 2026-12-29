@@ -104,23 +104,38 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   } = useStore();
 
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const longPressTimerRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
 
-  const startLongPress = (e: React.TouchEvent) => {
-    const touch = e.touches[0];
-    if (!touch) return;
-    const x = touch.clientX;
-    const y = touch.clientY;
-    longPressTimerRef.current = window.setTimeout(() => {
-      setMenuPos({ x, y });
-    }, 450);
+  const isInteractiveTarget = (target: EventTarget | null): boolean => {
+    const el = target as HTMLElement | null;
+    if (!el || !el.closest) return false;
+    return Boolean(
+      el.closest('button, a, img, video, audio, input, .video-note-wrap, .voice-wave, .msg-reply-box, .msg-spoiler, .reaction-pill')
+    );
   };
 
-  const cancelLongPress = () => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    const touch = e.touches[0];
+    if (!start || !touch) return;
+    if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) {
+      touchStartRef.current = null;
     }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+    if (Date.now() - start.time > 600) return;
+    if (isInteractiveTarget(e.target)) return;
+    setMenuPos({ x: start.x, y: start.y });
   };
 
   if (message.type === 'system') {
@@ -244,9 +259,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           e.preventDefault();
           setMenuPos({ x: e.clientX, y: e.clientY });
         }}
-        onTouchStart={startLongPress}
-        onTouchEnd={cancelLongPress}
-        onTouchMove={cancelLongPress}
       >
         {!isMine && chat.type === 'group' && message.sender && (
           <Avatar
@@ -270,7 +282,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
-        <div className={`msg-bubble ${isTransparent ? 'transparent-bubble' : ''}`}>
+        <div
+          className={`msg-bubble ${isTransparent ? 'transparent-bubble' : ''}`}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+        >
           {!isMine && chat.type === 'group' && message.sender && !isTransparent && (
             <div className="msg-sender-name" style={{ color: message.sender.avatarColor }}>
               {message.sender.displayName}
@@ -608,8 +625,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           <div
             className="popover-menu"
             style={{
-              top: Math.min(menuPos.y, window.innerHeight - 330),
-              left: Math.min(menuPos.x, window.innerWidth - 230),
+              top: Math.max(16, Math.min(menuPos.y, window.innerHeight - 350)),
+              left: Math.max(12, Math.min(menuPos.x - 100, window.innerWidth - 230)),
               minWidth: 215,
             }}
           >
