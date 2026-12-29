@@ -40,6 +40,7 @@ export const ChatWindow: React.FC = () => {
     setRightDrawer,
     setMobileView,
     wallpaper,
+    customWallpaperUrl,
     lang,
     setActiveCall,
     showToast,
@@ -206,9 +207,17 @@ export const ChatWindow: React.FC = () => {
     }
   };
 
+  const customWallpaperStyle: React.CSSProperties | undefined = customWallpaperUrl
+    ? {
+        backgroundImage: `linear-gradient(var(--wallpaper-overlay, rgba(10,16,26,0.42)), var(--wallpaper-overlay, rgba(10,16,26,0.42))), url(${customWallpaperUrl})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      }
+    : undefined;
+
   if (!chat) {
     return (
-      <main className="chat-main" data-wallpaper={wallpaper}>
+      <main className="chat-main" data-wallpaper={customWallpaperUrl ? 'custom' : wallpaper} style={customWallpaperStyle}>
         <div
           style={{
             flex: 1,
@@ -302,7 +311,8 @@ export const ChatWindow: React.FC = () => {
   return (
     <main
       className="chat-main"
-      data-wallpaper={wallpaper}
+      data-wallpaper={customWallpaperUrl ? 'custom' : wallpaper}
+      style={customWallpaperStyle}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);

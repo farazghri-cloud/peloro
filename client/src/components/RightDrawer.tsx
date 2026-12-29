@@ -3,12 +3,20 @@ import {
   Ban,
   Bell,
   BellOff,
+  Camera,
   Clock,
   Copy,
+  Edit3,
   FileText,
+  Globe,
+  Lock,
   LogOut,
+  RefreshCw,
   Search,
+  Shield,
+  ShieldOff,
   Trash2,
+  UserMinus,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -45,12 +53,29 @@ export const RightDrawer: React.FC = () => {
   const [addCandidates, setAddCandidates] = useState<User[]>([]);
   const [showAddMember, setShowAddMember] = useState(false);
 
+  // Group/Channel management state
+  const [editingInfo, setEditingInfo] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editPublic, setEditPublic] = useState(false);
+  const [editUsername, setEditUsername] = useState('');
+  const [savingInfo, setSavingInfo] = useState(false);
+  const [revokingLink, setRevokingLink] = useState(false);
+
+  const refreshMembers = async (chatId: string) => {
+    try {
+      const res = await api.get<{ chat: Chat; members: User[] }>(`/api/chats/${chatId}`);
+      setMembers(res.members || []);
+      if (res.chat) upsertChat(res.chat);
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     if (!chat || rightDrawer !== 'info') return;
-    api
-      .get<{ chat: Chat; members: User[] }>(`/api/chats/${chat.id}`)
-      .then((res) => setMembers(res.members || []))
-      .catch(() => {});
+    setEditingInfo(false);
+    refreshMembers(chat.id);
   }, [chat?.id, rightDrawer]);
 
   useEffect(() => {
@@ -91,6 +116,83 @@ export const RightDrawer: React.FC = () => {
 
   if (rightDrawer === 'none' || !chat) return null;
 
+  const isGroupOrChannel = chat.type === 'group' || chat.type === 'channel';
+  const canManage = isGroupOrChannel && (chat.myRole === 'owner' || chat.myRole === 'admin');
+  const isOwner = isGroupOrChannel && chat.myRole === 'owner';
+
+  const openEditInfo = () => {
+    setEditTitle(chat.title);
+    setEditDesc(chat.description || '');
+    setEditPublic(Boolean(chat.isPublic || chat.username));
+    setEditUsername(chat.username || '');
+    setEditingInfo(true);
+  };
+
+  const handleSaveInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingInfo(true);
+    try {
+      const { chat: updated } = await api.patch(`/api/chats/${chat.id}`, {
+        title: editTitle.trim(),
+        description: editDesc.trim(),
+        isPublic: editPublic,
+        username: editPublic ? editUsername.trim() : '',
+      });
+      upsertChat(updated);
+      setEditingInfo(false);
+      showToast(t(lang, 'save'));
+    } catch (err: any) {
+      showToast(err.message);
+    } finally {
+      setSavingInfo(false);
+    }
+  };
+
+  const handleGroupAvatarChange = async (file: File) => {
+    try {
+      const up = await api.upload(file, file.name);
+      const { chat: updated } = await api.patch(`/api/chats/${chat.id}`, { avatarUrl: up.url });
+      upsertChat(updated);
+      showToast(t(lang, 'save'));
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
+  const handleRevokeInvite = async () => {
+    setRevokingLink(true);
+    try {
+      const { chat: updated } = await api.post(`/api/chats/${chat.id}/revoke-invite`);
+      upsertChat(updated);
+      showToast(t(lang, 'inviteRevoked'));
+    } catch (err: any) {
+      showToast(err.message);
+    } finally {
+      setRevokingLink(false);
+    }
+  };
+
+  const handleToggleMemberRole = async (m: User) => {
+    const nextRole = m.role === 'admin' ? 'member' : 'admin';
+    try {
+      await api.patch(`/api/chats/${chat.id}/members/${m.id}/role`, { role: nextRole });
+      await refreshMembers(chat.id);
+      showToast(nextRole === 'admin' ? t(lang, 'promoteAdmin') : t(lang, 'demoteAdmin'));
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
+  const handleKickMember = async (m: User) => {
+    try {
+      await api.delete(`/api/chats/${chat.id}/members/${m.id}`);
+      await refreshMembers(chat.id);
+      showToast(t(lang, 'removeMember'));
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
   const toggleMute = async () => {
     const { chat: updated } = await api.patch(`/api/chats/${chat.id}/settings`, { muted: !chat.muted });
     upsertChat(updated);
@@ -128,15 +230,12 @@ export const RightDrawer: React.FC = () => {
 
   const handleAddMember = async (uid: string) => {
     await api.post(`/api/chats/${chat.id}/members`, { userIds: [uid] });
-    const res = await api.get<{ chat: Chat; members: User[] }>(`/api/chats/${chat.id}`);
-    setMembers(res.members || []);
-    upsertChat(res.chat);
+    await refreshMembers(chat.id);
     setShowAddMember(false);
   };
 
-  const copyInvite = () => {
-    const text = chat.username ? `@${chat.username}` : chat.inviteCode;
-    navigator.clipboard?.writeText(text);
+  const copyText = (val: string) => {
+    navigator.clipboard?.writeText(val);
     showToast(t(lang, 'copied'));
   };
 
@@ -184,13 +283,30 @@ export const RightDrawer: React.FC = () => {
     );
   }
 
+  const visibilityBadge = isGroupOrChannel
+    ? chat.type === 'channel'
+      ? chat.isPublic
+        ? t(lang, 'publicChannel')
+        : t(lang, 'privateChannel')
+      : chat.isPublic
+        ? t(lang, 'publicGroup')
+        : t(lang, 'privateGroup')
+    : '';
+
   return (
     <aside className="right-drawer">
       <div className="modal-header">
         <span>{t(lang, 'info')}</span>
-        <button className="icon-btn" onClick={() => setRightDrawer('none')}>
-          <X size={20} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          {canManage && !editingInfo && (
+            <button className="icon-btn accent" onClick={openEditInfo} title={t(lang, 'editInfo')}>
+              <Edit3 size={18} />
+            </button>
+          )}
+          <button className="icon-btn" onClick={() => setRightDrawer('none')}>
+            <X size={20} />
+          </button>
+        </div>
       </div>
 
       <div
@@ -205,21 +321,62 @@ export const RightDrawer: React.FC = () => {
       >
         {/* Header Profile */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 8 }}>
-          <Avatar
-            name={
-              chat.type === 'saved'
-                ? t(lang, 'savedMessages')
-                : chat.isDeletedAccount
-                  ? t(lang, 'deletedAccount')
-                  : chat.title
-            }
-            url={chat.avatarUrl}
-            color={chat.avatarColor}
-            size={84}
-            isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
-            type={chat.type}
-            deleted={Boolean(chat.isDeletedAccount)}
-          />
+          {canManage ? (
+            <label style={{ position: 'relative', cursor: 'pointer' }}>
+              <Avatar
+                name={chat.title}
+                url={chat.avatarUrl}
+                color={chat.avatarColor}
+                size={84}
+                type={chat.type}
+              />
+              <span
+                style={{
+                  position: 'absolute',
+                  bottom: 0,
+                  insetInlineEnd: 0,
+                  width: 28,
+                  height: 28,
+                  borderRadius: '50%',
+                  background: 'var(--accent-bright)',
+                  color: '#fff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.35)',
+                }}
+              >
+                <Camera size={15} />
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleGroupAvatarChange(f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          ) : (
+            <Avatar
+              name={
+                chat.type === 'saved'
+                  ? t(lang, 'savedMessages')
+                  : chat.isDeletedAccount
+                    ? t(lang, 'deletedAccount')
+                    : chat.title
+              }
+              url={chat.avatarUrl}
+              color={chat.avatarColor}
+              size={84}
+              isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
+              type={chat.type}
+              deleted={Boolean(chat.isDeletedAccount)}
+            />
+          )}
+
           <div style={{ fontWeight: 700, fontSize: 18, display: 'flex', alignItems: 'center', gap: 6 }}>
             <span>
               {chat.type === 'saved'
@@ -230,6 +387,26 @@ export const RightDrawer: React.FC = () => {
             </span>
             {chat.peer?.isAdmin && !chat.isDeletedAccount && <AdminStar size={17} />}
           </div>
+
+          {visibilityBadge && (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontSize: 12,
+                fontWeight: 600,
+                padding: '3px 10px',
+                borderRadius: 12,
+                background: chat.isPublic ? 'rgba(51,144,236,0.16)' : 'rgba(127,145,164,0.18)',
+                color: chat.isPublic ? 'var(--accent-bright)' : 'var(--text-secondary)',
+              }}
+            >
+              {chat.isPublic ? <Globe size={12} /> : <Lock size={12} />}
+              {visibilityBadge}
+            </span>
+          )}
+
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
             {chat.isDeletedAccount || chat.blockedByPeer
               ? t(lang, 'lastSeenLongTimeAgo')
@@ -243,26 +420,123 @@ export const RightDrawer: React.FC = () => {
           </div>
         </div>
 
-        {/* Details */}
-        {(chat.username || chat.description || chat.inviteCode) && (
+        {/* Inline Edit Group/Channel Form (Owner/Admin) */}
+        {editingInfo && canManage && (
+          <form
+            onSubmit={handleSaveInfo}
+            style={{
+              background: 'var(--bg-surface)',
+              borderRadius: 12,
+              padding: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div style={{ fontWeight: 700, fontSize: 13.5 }}>{t(lang, 'editInfo')}</div>
+            <div>
+              <label className="field-label">{t(lang, 'title')}</label>
+              <input className="field-input" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} required />
+            </div>
+            <div>
+              <label className="field-label">{t(lang, 'description')}</label>
+              <textarea className="field-input" rows={2} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label">{t(lang, 'visibility')}</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                <button
+                  type="button"
+                  className={!editPublic ? 'btn-primary' : 'btn-secondary'}
+                  style={{ padding: '7px 8px', fontSize: 12.5 }}
+                  onClick={() => setEditPublic(false)}
+                >
+                  <Lock size={14} />
+                  {t(lang, 'privateType')}
+                </button>
+                <button
+                  type="button"
+                  className={editPublic ? 'btn-primary' : 'btn-secondary'}
+                  style={{ padding: '7px 8px', fontSize: 12.5 }}
+                  onClick={() => setEditPublic(true)}
+                >
+                  <Globe size={14} />
+                  {t(lang, 'publicType')}
+                </button>
+              </div>
+            </div>
+            {editPublic && (
+              <div>
+                <label className="field-label">{t(lang, 'publicLink')}</label>
+                <input
+                  className="field-input"
+                  dir="ltr"
+                  placeholder="group_id"
+                  value={editUsername}
+                  onChange={(e) => setEditUsername(e.target.value)}
+                  required
+                />
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="submit" className="btn-primary" style={{ flex: 1 }} disabled={savingInfo}>
+                {savingInfo ? '...' : t(lang, 'save')}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setEditingInfo(false)}>
+                {t(lang, 'cancel')}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Details & Invite Link */}
+        {!editingInfo && (chat.username || chat.description || (isGroupOrChannel && chat.inviteCode)) && (
           <div style={{ background: 'var(--bg-surface)', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
             {chat.username && (
-              <div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Username</div>
-                <div style={{ fontSize: 14, color: 'var(--accent-bright)' }} dir="ltr">@{chat.username}</div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    {isGroupOrChannel ? t(lang, 'publicLink') : 'Username'}
+                  </div>
+                  <div style={{ fontSize: 14, color: 'var(--accent-bright)' }} dir="ltr">@{chat.username}</div>
+                </div>
+                <button className="icon-btn" style={{ width: 32, height: 32 }} onClick={() => copyText(`@${chat.username}`)}>
+                  <Copy size={15} />
+                </button>
               </div>
             )}
             {chat.description && (
               <div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{t(lang, 'bio')}</div>
-                <div style={{ fontSize: 13.5 }}>{chat.description}</div>
+                <div style={{ fontSize: 13.5, whiteSpace: 'pre-wrap' }}>{chat.description}</div>
               </div>
             )}
-            {(chat.type === 'group' || chat.type === 'channel') && (chat.inviteCode || chat.username) && (
-              <button className="btn-secondary" onClick={copyInvite} style={{ justifyContent: 'space-between' }}>
-                <span>{t(lang, 'inviteLink')}: {chat.username ? `@${chat.username}` : chat.inviteCode}</span>
-                <Copy size={15} />
-              </button>
+            {isGroupOrChannel && chat.inviteCode && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <button
+                  className="btn-secondary"
+                  onClick={() => copyText(chat.inviteCode)}
+                  style={{ justifyContent: 'space-between', fontSize: 12.5 }}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {t(lang, 'inviteLink')}: <code dir="ltr">{chat.inviteCode}</code>
+                  </span>
+                  <Copy size={15} />
+                </button>
+                {canManage && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={revokingLink}
+                    onClick={handleRevokeInvite}
+                    style={{ fontSize: 12, padding: '6px 10px', color: 'var(--accent-bright)' }}
+                  >
+                    <RefreshCw size={14} />
+                    {revokingLink ? '...' : t(lang, 'revokeInvite')}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -300,7 +574,7 @@ export const RightDrawer: React.FC = () => {
         </div>
 
         {/* Members List (Groups/Channels) */}
-        {(chat.type === 'group' || chat.type === 'channel') && (
+        {isGroupOrChannel && (
           <div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
               <span style={{ fontWeight: 600, fontSize: 13.5 }}>
@@ -331,21 +605,58 @@ export const RightDrawer: React.FC = () => {
             )}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {members.slice(0, 25).map((m) => (
-                <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 4px' }}>
-                  <Avatar name={m.displayName} url={m.avatarUrl} color={m.avatarColor} size={36} isOnline={m.isOnline} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
-                      <span>{m.displayName}</span>
-                      {m.isAdmin && <AdminStar size={14} />}
+              {members.slice(0, 50).map((m) => {
+                const isSelf = m.id === user?.id;
+                const canChangeRole =
+                  canManage && !isSelf && m.role !== 'owner' && (isOwner || m.role === 'member');
+                const canKick =
+                  canManage && !isSelf && m.role !== 'owner' && (isOwner || m.role !== 'admin');
+                const roleLabel =
+                  m.role === 'owner'
+                    ? t(lang, 'ownerRole')
+                    : m.role === 'admin'
+                      ? t(lang, 'adminRole')
+                      : '';
+                return (
+                  <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 4px' }}>
+                    <Avatar name={m.displayName} url={m.avatarUrl} color={m.avatarColor} size={36} isOnline={m.isOnline} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {m.displayName}
+                        </span>
+                        {m.isAdmin && <AdminStar size={14} />}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>@{m.username}</div>
                     </div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>@{m.username}</div>
+                    {roleLabel && (
+                      <span style={{ fontSize: 11, color: 'var(--accent-bright)', fontWeight: 600 }}>{roleLabel}</span>
+                    )}
+                    {canChangeRole && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 30, height: 30, color: m.role === 'admin' ? '#ff9500' : 'var(--accent-bright)' }}
+                        onClick={() => handleToggleMemberRole(m)}
+                        title={m.role === 'admin' ? t(lang, 'demoteAdmin') : t(lang, 'promoteAdmin')}
+                      >
+                        {m.role === 'admin' ? <ShieldOff size={15} /> : <Shield size={15} />}
+                      </button>
+                    )}
+                    {canKick && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 30, height: 30, color: '#ff6b6b' }}
+                        onClick={() => handleKickMember(m)}
+                        title={t(lang, 'removeMember')}
+                      >
+                        <UserMinus size={15} />
+                      </button>
+                    )}
                   </div>
-                  {m.role !== 'member' && (
-                    <span style={{ fontSize: 11, color: 'var(--accent-bright)', fontWeight: 600 }}>{m.role}</span>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -416,7 +727,7 @@ export const RightDrawer: React.FC = () => {
               {chat.blockedByMe ? t(lang, 'unblockUser') : t(lang, 'blockUser')}
             </button>
           )}
-          {(chat.type === 'group' || chat.type === 'channel') && (
+          {isGroupOrChannel && (
             <button className="popover-item danger" onClick={handleLeave}>
               <LogOut size={17} />
               {t(lang, 'leaveChat')}

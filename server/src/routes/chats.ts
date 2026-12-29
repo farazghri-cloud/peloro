@@ -105,6 +105,8 @@ router.post('/group', (req: AuthRequest, res: Response) => {
   const rawUsername = req.body.username
     ? String(req.body.username).trim().replace(/^@/, '').toLowerCase()
     : '';
+  const isPublic =
+    req.body.isPublic !== undefined ? Boolean(req.body.isPublic) : Boolean(rawUsername);
 
   if (!title) {
     res.status(400).json({ error: 'Group title is required' });
@@ -112,9 +114,9 @@ router.post('/group', (req: AuthRequest, res: Response) => {
   }
 
   let username: string | null = null;
-  if (rawUsername) {
-    if (!/^[a-z0-9_]{3,32}$/.test(rawUsername)) {
-      res.status(400).json({ error: 'Invalid public link username' });
+  if (isPublic) {
+    if (!rawUsername || !/^[a-z0-9_]{3,32}$/.test(rawUsername)) {
+      res.status(400).json({ error: 'Public group requires a valid @username (3-32 chars: a-z, 0-9, _)' });
       return;
     }
     if (queryOne('SELECT id FROM chats WHERE username = ?', rawUsername)) {
@@ -130,8 +132,8 @@ router.post('/group', (req: AuthRequest, res: Response) => {
   const color = pickAvatarColor(title);
 
   runQuery(
-    `INSERT INTO chats (id, type, title, username, description, avatar_url, avatar_color, invite_code, owner_id, created_at, updated_at)
-     VALUES (?, 'group', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO chats (id, type, title, username, description, avatar_url, avatar_color, invite_code, is_public, owner_id, created_at, updated_at)
+     VALUES (?, 'group', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     chatId,
     title.slice(0, 80),
     username,
@@ -139,6 +141,7 @@ router.post('/group', (req: AuthRequest, res: Response) => {
     avatarUrl,
     color,
     inviteCode,
+    isPublic ? 1 : 0,
     req.userId,
     now,
     now
@@ -189,6 +192,8 @@ router.post('/channel', (req: AuthRequest, res: Response) => {
   const rawUsername = req.body.username
     ? String(req.body.username).trim().replace(/^@/, '').toLowerCase()
     : '';
+  const isPublic =
+    req.body.isPublic !== undefined ? Boolean(req.body.isPublic) : Boolean(rawUsername);
 
   if (!title) {
     res.status(400).json({ error: 'Channel title is required' });
@@ -196,9 +201,9 @@ router.post('/channel', (req: AuthRequest, res: Response) => {
   }
 
   let username: string | null = null;
-  if (rawUsername) {
-    if (!/^[a-z0-9_]{3,32}$/.test(rawUsername)) {
-      res.status(400).json({ error: 'Invalid channel link username' });
+  if (isPublic) {
+    if (!rawUsername || !/^[a-z0-9_]{3,32}$/.test(rawUsername)) {
+      res.status(400).json({ error: 'Public channel requires a valid @username (3-32 chars: a-z, 0-9, _)' });
       return;
     }
     if (queryOne('SELECT id FROM chats WHERE username = ?', rawUsername)) {
@@ -214,8 +219,8 @@ router.post('/channel', (req: AuthRequest, res: Response) => {
   const color = pickAvatarColor(title);
 
   runQuery(
-    `INSERT INTO chats (id, type, title, username, description, avatar_url, avatar_color, invite_code, owner_id, created_at, updated_at)
-     VALUES (?, 'channel', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO chats (id, type, title, username, description, avatar_url, avatar_color, invite_code, is_public, owner_id, created_at, updated_at)
+     VALUES (?, 'channel', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     chatId,
     title.slice(0, 80),
     username,
@@ -223,6 +228,7 @@ router.post('/channel', (req: AuthRequest, res: Response) => {
     avatarUrl,
     color,
     inviteCode,
+    isPublic ? 1 : 0,
     req.userId,
     now,
     now
@@ -252,13 +258,21 @@ router.post('/channel', (req: AuthRequest, res: Response) => {
 router.post('/join', (req: AuthRequest, res: Response) => {
   const { chatId, inviteCode, username } = req.body || {};
   let chat: any;
-  if (chatId) {
-    chat = queryOne("SELECT * FROM chats WHERE id = ? AND type IN ('group','channel')", chatId);
-  } else if (inviteCode) {
-    chat = queryOne("SELECT * FROM chats WHERE invite_code = ? AND type IN ('group','channel')", inviteCode);
-  } else if (username) {
+  if (inviteCode) {
+    chat = queryOne("SELECT * FROM chats WHERE invite_code = ? AND type IN ('group','channel')", String(inviteCode).trim());
+  }
+  if (!chat && username) {
     const clean = String(username).trim().replace(/^@/, '').toLowerCase();
-    chat = queryOne("SELECT * FROM chats WHERE username = ? AND type IN ('group','channel')", clean);
+    chat = queryOne(
+      "SELECT * FROM chats WHERE username = ? AND is_public = 1 AND type IN ('group','channel')",
+      clean
+    );
+  }
+  if (!chat && chatId) {
+    chat = queryOne(
+      "SELECT * FROM chats WHERE id = ? AND is_public = 1 AND type IN ('group','channel')",
+      String(chatId)
+    );
   }
 
   if (!chat) {
@@ -360,6 +374,28 @@ router.patch('/:chatId', (req: AuthRequest, res: Response) => {
     if (req.body.avatarUrl !== undefined) {
       runQuery('UPDATE chats SET avatar_url = ? WHERE id = ?', String(req.body.avatarUrl).trim(), chatId);
     }
+    if (req.body.isPublic !== undefined || req.body.username !== undefined) {
+      const nextPublic =
+        req.body.isPublic !== undefined ? Boolean(req.body.isPublic) : Boolean(chat.is_public);
+      if (!nextPublic) {
+        runQuery('UPDATE chats SET is_public = 0, username = NULL WHERE id = ?', chatId);
+      } else {
+        const nextUser =
+          req.body.username !== undefined
+            ? String(req.body.username).trim().replace(/^@/, '').toLowerCase()
+            : String(chat.username || '').toLowerCase();
+        if (!nextUser || !/^[a-z0-9_]{3,32}$/.test(nextUser)) {
+          res.status(400).json({ error: 'Public group/channel requires a valid @username (3-32 chars)' });
+          return;
+        }
+        const conflict = queryOne('SELECT id FROM chats WHERE username = ? AND id != ?', nextUser, chatId);
+        if (conflict) {
+          res.status(409).json({ error: 'Link username already taken' });
+          return;
+        }
+        runQuery('UPDATE chats SET is_public = 1, username = ? WHERE id = ?', nextUser, chatId);
+      }
+    }
   }
 
   const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', chatId);
@@ -368,6 +404,82 @@ router.patch('/:chatId', (req: AuthRequest, res: Response) => {
   }
 
   res.json({ chat: formatChatForUser(chatId, req.userId!) });
+});
+
+router.post('/:chatId/revoke-invite', (req: AuthRequest, res: Response) => {
+  const chatId = String(req.params.chatId);
+  const member = queryOne<{ role: string }>(
+    'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+    chatId,
+    req.userId
+  );
+  if (!member || (member.role !== 'owner' && member.role !== 'admin')) {
+    res.status(403).json({ error: 'Admin permission required' });
+    return;
+  }
+  const chat = queryOne<any>('SELECT * FROM chats WHERE id = ?', chatId);
+  if (!chat || (chat.type !== 'group' && chat.type !== 'channel')) {
+    res.status(404).json({ error: 'Group or channel not found' });
+    return;
+  }
+
+  const nextCode = crypto.randomBytes(6).toString('hex');
+  runQuery('UPDATE chats SET invite_code = ? WHERE id = ?', nextCode, chatId);
+
+  const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', chatId);
+  for (const m of members) {
+    emitToUser(m.user_id, 'chat:updated', formatChatForUser(chatId, m.user_id));
+  }
+
+  res.json({ chat: formatChatForUser(chatId, req.userId!), inviteCode: nextCode });
+});
+
+router.patch('/:chatId/members/:userId/role', (req: AuthRequest, res: Response) => {
+  const chatId = String(req.params.chatId);
+  const targetUserId = String(req.params.userId);
+  const nextRole = String(req.body.role || '');
+
+  if (nextRole !== 'admin' && nextRole !== 'member') {
+    res.status(400).json({ error: 'Role must be admin or member' });
+    return;
+  }
+
+  const me = queryOne<{ role: string }>(
+    'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+    chatId,
+    req.userId
+  );
+  if (!me || (me.role !== 'owner' && me.role !== 'admin')) {
+    res.status(403).json({ error: 'Admin permission required' });
+    return;
+  }
+
+  const target = queryOne<{ role: string }>(
+    'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+    chatId,
+    targetUserId
+  );
+  if (!target) {
+    res.status(404).json({ error: 'Member not found' });
+    return;
+  }
+  if (target.role === 'owner') {
+    res.status(403).json({ error: 'Cannot change owner role' });
+    return;
+  }
+  if (me.role !== 'owner' && target.role === 'admin' && nextRole === 'member') {
+    res.status(403).json({ error: 'Only the owner can demote another admin' });
+    return;
+  }
+
+  runQuery('UPDATE chat_members SET role = ? WHERE chat_id = ? AND user_id = ?', nextRole, chatId, targetUserId);
+
+  const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', chatId);
+  for (const m of members) {
+    emitToUser(m.user_id, 'chat:updated', formatChatForUser(chatId, m.user_id));
+  }
+
+  res.json({ ok: true, role: nextRole });
 });
 
 router.patch('/:chatId/settings', (req: AuthRequest, res: Response) => {
@@ -444,8 +556,27 @@ router.delete('/:chatId/members/:userId', (req: AuthRequest, res: Response) => {
     res.status(403).json({ error: 'Only admins can remove members' });
     return;
   }
+  if (userId !== req.userId) {
+    const target = queryOne<{ role: string }>(
+      'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+      chatId,
+      userId
+    );
+    if (target?.role === 'owner') {
+      res.status(403).json({ error: 'Cannot remove the owner' });
+      return;
+    }
+    if (me.role !== 'owner' && target?.role === 'admin') {
+      res.status(403).json({ error: 'Only the owner can remove an admin' });
+      return;
+    }
+  }
   runQuery('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?', chatId, userId);
   emitToUser(userId, 'chat:removed', { chatId });
+  const remaining = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', chatId);
+  for (const m of remaining) {
+    emitToUser(m.user_id, 'chat:updated', formatChatForUser(chatId, m.user_id));
+  }
   res.json({ ok: true });
 });
 

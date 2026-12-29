@@ -107,6 +107,7 @@ export interface Chat {
   avatarUrl: string;
   avatarColor: string;
   inviteCode: string;
+  isPublic?: boolean;
   ownerId: string;
   autoDeleteSeconds: number;
   memberCount: number;
@@ -157,6 +158,15 @@ export interface ChatActivity {
   displayName: string;
   activity: 'typing' | 'recording_voice' | 'recording_video' | 'idle';
   expiresAt: number;
+}
+
+export interface CustomSticker {
+  id: string;
+  creatorId: string;
+  imageUrl: string;
+  emoji: string;
+  label: string;
+  createdAt: number;
 }
 
 export type ThemeMode = 'night' | 'day' | 'tinted' | 'midnight';

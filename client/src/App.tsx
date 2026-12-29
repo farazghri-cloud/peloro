@@ -18,6 +18,7 @@ export const App: React.FC = () => {
     authChecked,
     initAuth,
     theme,
+    fontSize,
     lang,
     mobileView,
     toast,
@@ -53,6 +54,10 @@ export const App: React.FC = () => {
       metaTheme.setAttribute('content', themeColors[theme] || '#17212b');
     }
   }, [theme, lang]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--msg-font-size', `${fontSize}px`);
+  }, [fontSize]);
 
   // Listen for Service Worker notification click messages
   useEffect(() => {

@@ -126,6 +126,7 @@ export function initDatabase() {
       avatar_url TEXT DEFAULT '',
       avatar_color TEXT DEFAULT '#65aadd',
       invite_code TEXT UNIQUE,
+      is_public INTEGER DEFAULT 0,
       owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
       auto_delete_seconds INTEGER DEFAULT 0,
       created_at INTEGER NOT NULL,
@@ -227,6 +228,15 @@ export function initDatabase() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id);
+
+    CREATE TABLE IF NOT EXISTS custom_stickers (
+      id TEXT PRIMARY KEY,
+      creator_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      image_url TEXT NOT NULL,
+      emoji TEXT DEFAULT '✨',
+      label TEXT DEFAULT '',
+      created_at INTEGER NOT NULL
+    );
   `);
 
   // Safe migrations for existing databases
@@ -249,6 +259,11 @@ export function initDatabase() {
   const cmCols = queryAll<{ name: string }>('PRAGMA table_info(chat_members)').map((c) => c.name);
   if (!cmCols.includes('hidden')) {
     db.exec('ALTER TABLE chat_members ADD COLUMN hidden INTEGER DEFAULT 0;');
+  }
+  const chatCols = queryAll<{ name: string }>('PRAGMA table_info(chats)').map((c) => c.name);
+  if (!chatCols.includes('is_public')) {
+    db.exec('ALTER TABLE chats ADD COLUMN is_public INTEGER DEFAULT 0;');
+    db.exec("UPDATE chats SET is_public = 1 WHERE username IS NOT NULL AND username != '';");
   }
 
   // Default app settings

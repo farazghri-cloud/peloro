@@ -4,6 +4,9 @@ import {
   Camera,
   Check,
   Download,
+  Globe,
+  Image as ImageIcon,
+  Lock,
   Mic,
   Phone,
   PhoneIncoming,
@@ -58,6 +61,10 @@ export const Modals: React.FC = () => {
     setTheme,
     wallpaper,
     setWallpaper,
+    customWallpaperUrl,
+    setCustomWallpaperUrl,
+    fontSize,
+    setFontSize,
     lang,
     setLang,
     soundEnabled,
@@ -96,6 +103,10 @@ export const Modals: React.FC = () => {
   const [title, setTitle] = useState('');
   const [username, setUsername] = useState('');
   const [description, setDescription] = useState('');
+  const [chatIsPublic, setChatIsPublic] = useState(false);
+  const [chatAvatarUrl, setChatAvatarUrl] = useState('');
+  const [uploadingChatAvatar, setUploadingChatAvatar] = useState(false);
+  const [uploadingWallpaper, setUploadingWallpaper] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [userSearch, setUserSearch] = useState('');
   const [foundUsers, setFoundUsers] = useState<User[]>([]);
@@ -140,6 +151,8 @@ export const Modals: React.FC = () => {
       setTitle('');
       setUsername('');
       setDescription('');
+      setChatIsPublic(false);
+      setChatAvatarUrl('');
       setSelectedIds([]);
       setUserSearch('');
     }
@@ -147,6 +160,8 @@ export const Modals: React.FC = () => {
       setTitle('');
       setUsername('');
       setDescription('');
+      setChatIsPublic(false);
+      setChatAvatarUrl('');
     }
     if (activeModal === 'poll') {
       setPollQuestion('');
@@ -239,13 +254,40 @@ export const Modals: React.FC = () => {
     }
   };
 
+  const handleChatAvatarUpload = async (file: File) => {
+    setUploadingChatAvatar(true);
+    try {
+      const up = await api.upload(file, file.name);
+      setChatAvatarUrl(up.url);
+    } catch (e: any) {
+      showToast(e.message || 'Upload failed');
+    } finally {
+      setUploadingChatAvatar(false);
+    }
+  };
+
+  const handleCustomWallpaperUpload = async (file: File) => {
+    setUploadingWallpaper(true);
+    try {
+      const up = await api.upload(file, file.name);
+      setCustomWallpaperUrl(up.url);
+      showToast(t(lang, 'save'));
+    } catch (e: any) {
+      showToast(e.message || 'Upload failed');
+    } finally {
+      setUploadingWallpaper(false);
+    }
+  };
+
   const createGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       const { chat } = await api.post('/api/chats/group', {
         title,
-        username,
+        isPublic: chatIsPublic,
+        username: chatIsPublic ? username : '',
         description,
+        avatarUrl: chatAvatarUrl,
         memberIds: selectedIds,
       });
       upsertChat(chat);
@@ -259,7 +301,13 @@ export const Modals: React.FC = () => {
   const createChannel = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const { chat } = await api.post('/api/chats/channel', { title, username, description });
+      const { chat } = await api.post('/api/chats/channel', {
+        title,
+        isPublic: chatIsPublic,
+        username: chatIsPublic ? username : '',
+        description,
+        avatarUrl: chatAvatarUrl,
+      });
       upsertChat(chat);
       close();
       await selectChat(chat.id);
@@ -965,12 +1013,104 @@ export const Modals: React.FC = () => {
                       {(['doodle', 'gradient', 'ocean', 'minimal'] as WallpaperStyle[]).map((wp) => (
                         <button
                           key={wp}
-                          className={wallpaper === wp ? 'btn-primary' : 'btn-secondary'}
-                          onClick={() => setWallpaper(wp)}
+                          className={!customWallpaperUrl && wallpaper === wp ? 'btn-primary' : 'btn-secondary'}
+                          onClick={() => {
+                            setCustomWallpaperUrl('');
+                            setWallpaper(wp);
+                          }}
                         >
                           {wp}
                         </button>
                       ))}
+                    </div>
+                  </div>
+
+                  {/* Custom Photo Wallpaper Upload */}
+                  <div
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderRadius: 12,
+                      padding: 12,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <span style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}>
+                        <ImageIcon size={16} color="var(--accent-bright)" />
+                        {t(lang, 'customWallpaper')}
+                      </span>
+                      <label className="btn-secondary" style={{ padding: '5px 11px', fontSize: 12.5, cursor: 'pointer' }}>
+                        {uploadingWallpaper ? '...' : t(lang, 'uploadWallpaper')}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          hidden
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleCustomWallpaperUpload(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                    {customWallpaperUrl && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <img
+                          src={customWallpaperUrl}
+                          alt=""
+                          style={{ width: 64, height: 42, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border-subtle)' }}
+                        />
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          style={{ color: '#ff6b6b', padding: '5px 10px', fontSize: 12 }}
+                          onClick={() => setCustomWallpaperUrl('')}
+                        >
+                          <Trash2 size={14} />
+                          {t(lang, 'resetWallpaper')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Chat Font Size Slider with Live Preview */}
+                  <div
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderRadius: 12,
+                      padding: 12,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: 13.5, fontWeight: 600 }}>{t(lang, 'fontSize')}</span>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent-bright)' }} dir="ltr">
+                        {fontSize}px
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={12}
+                      max={20}
+                      step={0.5}
+                      value={fontSize}
+                      onChange={(e) => setFontSize(Number(e.target.value))}
+                      style={{ width: '100%', accentColor: 'var(--accent-bright)' }}
+                    />
+                    <div
+                      style={{
+                        background: 'var(--bg-bubble-out)',
+                        padding: '7px 12px',
+                        borderRadius: 12,
+                        fontSize: `${fontSize}px`,
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      {lang === 'fa' ? 'نمونه متن پیام در پلورو ✨' : 'Sample message preview in Peloro ✨'}
                     </div>
                   </div>
 
@@ -1228,14 +1368,84 @@ export const Modals: React.FC = () => {
               </button>
             </div>
             <form className="modal-body" onSubmit={createGroup}>
-              <div>
-                <label className="field-label">{t(lang, 'title')}</label>
-                <input className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <label style={{ position: 'relative', cursor: 'pointer', flexShrink: 0 }}>
+                  <Avatar name={title || 'G'} url={chatAvatarUrl} color="#3390ec" size={56} type="group" />
+                  <span
+                    style={{
+                      position: 'absolute',
+                      bottom: -2,
+                      insetInlineEnd: -2,
+                      width: 24,
+                      height: 24,
+                      borderRadius: '50%',
+                      background: 'var(--accent-bright)',
+                      color: '#fff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Camera size={13} />
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    disabled={uploadingChatAvatar}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleChatAvatarUpload(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <div style={{ flex: 1 }}>
+                  <label className="field-label">{t(lang, 'title')}</label>
+                  <input className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
+                </div>
               </div>
+
+              {/* Public vs Private Group Selector */}
               <div>
-                <label className="field-label">{t(lang, 'publicLink')}</label>
-                <input className="field-input" dir="ltr" placeholder="my_group" value={username} onChange={(e) => setUsername(e.target.value)} />
+                <label className="field-label">{t(lang, 'visibility')}</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <button
+                    type="button"
+                    className={!chatIsPublic ? 'btn-primary' : 'btn-secondary'}
+                    onClick={() => setChatIsPublic(false)}
+                  >
+                    <Lock size={15} />
+                    {t(lang, 'privateGroup')}
+                  </button>
+                  <button
+                    type="button"
+                    className={chatIsPublic ? 'btn-primary' : 'btn-secondary'}
+                    onClick={() => setChatIsPublic(true)}
+                  >
+                    <Globe size={15} />
+                    {t(lang, 'publicGroup')}
+                  </button>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6 }}>
+                  {chatIsPublic ? t(lang, 'publicHint') : t(lang, 'privateHint')}
+                </div>
               </div>
+
+              {chatIsPublic && (
+                <div>
+                  <label className="field-label">{t(lang, 'publicLink')}</label>
+                  <input
+                    className="field-input"
+                    dir="ltr"
+                    placeholder="my_group"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                  />
+                </div>
+              )}
+
               <div>
                 <label className="field-label">{t(lang, 'description')}</label>
                 <input className="field-input" value={description} onChange={(e) => setDescription(e.target.value)} />
@@ -1248,7 +1458,7 @@ export const Modals: React.FC = () => {
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
                 />
-                <div style={{ maxHeight: 160, overflowY: 'auto', marginTop: 6 }}>
+                <div style={{ maxHeight: 150, overflowY: 'auto', marginTop: 6 }}>
                   {foundUsers.map((u) => {
                     const picked = selectedIds.includes(u.id);
                     return (
@@ -1267,7 +1477,9 @@ export const Modals: React.FC = () => {
                   })}
                 </div>
               </div>
-              <button type="submit" className="btn-primary">{t(lang, 'create')}</button>
+              <button type="submit" className="btn-primary" disabled={uploadingChatAvatar}>
+                {t(lang, 'create')}
+              </button>
             </form>
           </div>
         </div>
@@ -1284,19 +1496,91 @@ export const Modals: React.FC = () => {
               </button>
             </div>
             <form className="modal-body" onSubmit={createChannel}>
-              <div>
-                <label className="field-label">{t(lang, 'title')}</label>
-                <input className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <label style={{ position: 'relative', cursor: 'pointer', flexShrink: 0 }}>
+                  <Avatar name={title || 'C'} url={chatAvatarUrl} color="#a695e7" size={56} type="channel" />
+                  <span
+                    style={{
+                      position: 'absolute',
+                      bottom: -2,
+                      insetInlineEnd: -2,
+                      width: 24,
+                      height: 24,
+                      borderRadius: '50%',
+                      background: 'var(--accent-bright)',
+                      color: '#fff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Camera size={13} />
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    disabled={uploadingChatAvatar}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleChatAvatarUpload(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <div style={{ flex: 1 }}>
+                  <label className="field-label">{t(lang, 'title')}</label>
+                  <input className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
+                </div>
               </div>
+
+              {/* Public vs Private Channel Selector */}
               <div>
-                <label className="field-label">{t(lang, 'publicLink')}</label>
-                <input className="field-input" dir="ltr" placeholder="peloro_channel" value={username} onChange={(e) => setUsername(e.target.value)} />
+                <label className="field-label">{t(lang, 'visibility')}</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <button
+                    type="button"
+                    className={!chatIsPublic ? 'btn-primary' : 'btn-secondary'}
+                    onClick={() => setChatIsPublic(false)}
+                  >
+                    <Lock size={15} />
+                    {t(lang, 'privateChannel')}
+                  </button>
+                  <button
+                    type="button"
+                    className={chatIsPublic ? 'btn-primary' : 'btn-secondary'}
+                    onClick={() => setChatIsPublic(true)}
+                  >
+                    <Globe size={15} />
+                    {t(lang, 'publicChannel')}
+                  </button>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6 }}>
+                  {chatIsPublic ? t(lang, 'publicHint') : t(lang, 'privateHint')}
+                </div>
               </div>
+
+              {chatIsPublic && (
+                <div>
+                  <label className="field-label">{t(lang, 'publicLink')}</label>
+                  <input
+                    className="field-input"
+                    dir="ltr"
+                    placeholder="peloro_channel"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                  />
+                </div>
+              )}
+
               <div>
                 <label className="field-label">{t(lang, 'description')}</label>
                 <textarea className="field-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
               </div>
-              <button type="submit" className="btn-primary">{t(lang, 'create')}</button>
+              <button type="submit" className="btn-primary" disabled={uploadingChatAvatar}>
+                {t(lang, 'create')}
+              </button>
             </form>
           </div>
         </div>

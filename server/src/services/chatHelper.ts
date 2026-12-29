@@ -335,6 +335,7 @@ export function formatChatForUser(chatId: string, userId: string): any {
           : peer?.avatarColor || '#7c8a99'
         : chat.avatar_color || '#65aadd',
     inviteCode: chat.invite_code || '',
+    isPublic: Boolean(chat.is_public),
     ownerId: chat.owner_id || '',
     autoDeleteSeconds: chat.auto_delete_seconds || 0,
     memberCount,

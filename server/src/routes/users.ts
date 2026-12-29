@@ -38,7 +38,7 @@ router.get('/search', (req: AuthRequest, res: Response) => {
           `SELECT c.*, (SELECT COUNT(*) FROM chat_members cm WHERE cm.chat_id = c.id) AS member_count,
                   EXISTS(SELECT 1 FROM chat_members cm WHERE cm.chat_id = c.id AND cm.user_id = ?) AS is_member
            FROM chats c
-           WHERE c.type IN ('group','channel') AND c.username IS NOT NULL AND LOWER(c.username) = ?
+           WHERE c.type IN ('group','channel') AND c.is_public = 1 AND c.username IS NOT NULL AND LOWER(c.username) = ?
            LIMIT 5`,
           req.userId,
           cleanUsername

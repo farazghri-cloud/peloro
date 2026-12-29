@@ -8,13 +8,16 @@ import {
   MapPin,
   Mic,
   Paperclip,
+  Pause,
+  Play,
   Plus,
   Send,
   Smile,
+  Square,
   Trash2,
   X,
 } from 'lucide-react';
-import { Chat } from '../types';
+import { Chat, CustomSticker } from '../types';
 import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
 import { api } from '../lib/api';
@@ -23,6 +26,7 @@ import { sounds } from '../lib/sounds';
 import { BUILTIN_STICKERS, EMOJI_CATEGORIES, StickerItem } from '../lib/stickers';
 import { formatDuration, formatFileSize } from '../lib/format';
 import { VideoNoteRecorder } from './VideoNoteRecorder';
+import { VoicePlayer } from './VoicePlayer';
 
 interface PendingMediaItem {
   file: File;
@@ -36,6 +40,7 @@ interface MessageComposerProps {
 
 export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   const {
+    user,
     lang,
     replyToMessage,
     editingMessage,
@@ -52,6 +57,8 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [pickerTab, setPickerTab] = useState<'emoji' | 'stickers'>('emoji');
   const [emojiCatIdx, setEmojiCatIdx] = useState(0);
+  const [customStickers, setCustomStickers] = useState<CustomSticker[]>([]);
+  const [uploadingSticker, setUploadingSticker] = useState(false);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [showVideoNoteModal, setShowVideoNoteModal] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -62,16 +69,24 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   const [viewOnce, setViewOnce] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState('');
 
-  // Voice recording state
+  // Pro Voice recording state (Pause / Resume + Listen-before-send Preview)
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [voicePaused, setVoicePaused] = useState(false);
   const [voiceSeconds, setVoiceSeconds] = useState(0);
   const [liveBars, setLiveBars] = useState<number[]>(Array(20).fill(18));
+  const [voicePreview, setVoicePreview] = useState<{
+    blob: Blob;
+    url: string;
+    duration: number;
+    waveform: number[];
+  } | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const emojiPickerRef = useRef<HTMLDivElement | null>(null);
   const emojiBtnRef = useRef<HTMLButtonElement | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const stickerInputRef = useRef<HTMLInputElement | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
   const lastTypingEmitRef = useRef<number>(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -79,7 +94,9 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   const voiceChunksRef = useRef<Blob[]>([]);
   const voiceWaveformRef = useRef<number[]>([]);
   const voiceTimerRef = useRef<number | null>(null);
-  const voiceStartRef = useRef<number>(0);
+  const voiceElapsedMsRef = useRef<number>(0);
+  const voiceSegmentStartRef = useRef<number>(0);
+  const voicePausedRef = useRef<boolean>(false);
   const analyserIntervalRef = useRef<number | null>(null);
 
   const canPost = chat.type !== 'channel' || chat.myRole === 'owner' || chat.myRole === 'admin';
@@ -106,7 +123,20 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     }
     setShowEmojiPicker(false);
     setShowAttachMenu(false);
+    setVoicePreview((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return null;
+    });
   }, [chat.id]);
+
+  // Fetch custom stickers when Stickers tab opens
+  useEffect(() => {
+    if (!showEmojiPicker || pickerTab !== 'stickers') return;
+    api
+      .get<{ stickers: CustomSticker[] }>('/api/stickers')
+      .then((res) => setCustomStickers(res.stickers || []))
+      .catch(() => {});
+  }, [showEmojiPicker, pickerTab]);
 
   // Close emoji/sticker picker on outside tap/click or Escape
   useEffect(() => {
@@ -293,6 +323,56 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     }
   };
 
+  const sendCustomSticker = async (stk: CustomSticker) => {
+    setShowEmojiPicker(false);
+    sounds.playSendClick();
+    try {
+      await api.post(`/api/chats/${chat.id}/messages`, {
+        type: 'sticker',
+        content: stk.emoji || '✨',
+        mediaUrl: stk.imageUrl,
+        metadata: {
+          custom: true,
+          id: stk.id,
+          imageUrl: stk.imageUrl,
+          emoji: stk.emoji || '✨',
+          label: stk.label || '',
+        },
+        replyToId: replyToMessage?.id || '',
+      });
+      setReplyTo(null);
+    } catch (e: any) {
+      showToast(e.message);
+    }
+  };
+
+  const handleUploadCustomSticker = async (file: File) => {
+    setUploadingSticker(true);
+    try {
+      const up = await api.upload(file, file.name);
+      const { sticker } = await api.post<{ sticker: CustomSticker }>('/api/stickers', {
+        imageUrl: up.url,
+        emoji: '✨',
+      });
+      setCustomStickers((prev) => [sticker, ...prev]);
+      showToast(t(lang, 'addSticker'));
+    } catch (e: any) {
+      showToast(e.message || 'Upload failed');
+    } finally {
+      setUploadingSticker(false);
+    }
+  };
+
+  const handleDeleteCustomSticker = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    try {
+      await api.delete(`/api/stickers/${id}`);
+      setCustomStickers((prev) => prev.filter((s) => s.id !== id));
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
   const sendLocation = () => {
     setShowAttachMenu(false);
     if (!navigator.geolocation) {
@@ -316,18 +396,39 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     );
   };
 
-  // ---- Voice Recording ----
+  // ---- Pro Voice Recording (Pause/Resume + Preview before sending) ----
   const cleanupVoice = () => {
     if (voiceTimerRef.current) clearInterval(voiceTimerRef.current);
     if (analyserIntervalRef.current) clearInterval(analyserIntervalRef.current);
     voiceTimerRef.current = null;
     analyserIntervalRef.current = null;
+    voicePausedRef.current = false;
     if (voiceStreamRef.current) {
       voiceStreamRef.current.getTracks().forEach((tr) => tr.stop());
       voiceStreamRef.current = null;
     }
     emitActivity('idle');
     setIsRecordingVoice(false);
+    setVoicePaused(false);
+  };
+
+  const discardVoicePreview = () => {
+    if (voicePreview?.url) URL.revokeObjectURL(voicePreview.url);
+    setVoicePreview(null);
+  };
+
+  const getCurrentVoiceDurationSec = () => {
+    const runningMs = voicePausedRef.current ? 0 : Date.now() - voiceSegmentStartRef.current;
+    return Math.max(0, (voiceElapsedMsRef.current + runningMs) / 1000);
+  };
+
+  const downsampleWaveform = (rawWave: number[]): number[] => {
+    const sampled: number[] = [];
+    for (let i = 0; i < 28; i++) {
+      const idx = Math.floor((i / 28) * rawWave.length);
+      sampled.push(rawWave[idx] || 25);
+    }
+    return sampled;
   };
 
   const startVoiceRecording = async () => {
@@ -336,10 +437,13 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
         showToast(t(lang, 'httpsWarning'));
         return;
       }
+      discardVoicePreview();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       voiceStreamRef.current = stream;
       voiceChunksRef.current = [];
       voiceWaveformRef.current = [];
+      voiceElapsedMsRef.current = 0;
+      voicePausedRef.current = false;
 
       const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
@@ -364,6 +468,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
         src.connect(analyser);
         const data = new Uint8Array(analyser.frequencyBinCount);
         analyserIntervalRef.current = window.setInterval(() => {
+          if (voicePausedRef.current) return;
           analyser.getByteFrequencyData(data);
           const avg = data.reduce((a, b) => a + b, 0) / data.length;
           const level = Math.max(15, Math.min(100, Math.round((avg / 140) * 100)));
@@ -374,15 +479,40 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
         // fallback waveform
       }
 
-      voiceStartRef.current = Date.now();
+      voiceSegmentStartRef.current = Date.now();
       setVoiceSeconds(0);
+      setVoicePaused(false);
       setIsRecordingVoice(true);
       emitActivity('recording_voice');
       voiceTimerRef.current = window.setInterval(() => {
-        setVoiceSeconds((Date.now() - voiceStartRef.current) / 1000);
+        if (!voicePausedRef.current) {
+          setVoiceSeconds(getCurrentVoiceDurationSec());
+        }
       }, 100);
     } catch {
       showToast(t(lang, 'httpsWarning'));
+    }
+  };
+
+  const togglePauseVoice = () => {
+    const rec = recorderRef.current;
+    if (!rec || rec.state === 'inactive') return;
+    try {
+      if (rec.state === 'recording' && typeof rec.pause === 'function') {
+        rec.pause();
+        voiceElapsedMsRef.current += Date.now() - voiceSegmentStartRef.current;
+        voicePausedRef.current = true;
+        setVoicePaused(true);
+        emitActivity('idle');
+      } else if (rec.state === 'paused' && typeof rec.resume === 'function') {
+        rec.resume();
+        voiceSegmentStartRef.current = Date.now();
+        voicePausedRef.current = false;
+        setVoicePaused(false);
+        emitActivity('recording_voice');
+      }
+    } catch {
+      // ignore unsupported pause/resume
     }
   };
 
@@ -394,46 +524,71 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     cleanupVoice();
   };
 
+  const uploadAndSendVoiceBlob = async (blob: Blob, duration: number, waveform: number[]) => {
+    if (blob.size < 200) return;
+    setUploading(true);
+    try {
+      const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
+      const uploaded = await api.upload(blob, `voice-${Date.now()}.${ext}`);
+      await api.post(`/api/chats/${chat.id}/messages`, {
+        type: 'voice',
+        mediaUrl: uploaded.url,
+        mediaName: uploaded.name,
+        mediaSize: uploaded.size,
+        mediaMime: uploaded.mime,
+        mediaDuration: duration,
+        mediaWaveform: waveform,
+        replyToId: replyToMessage?.id || '',
+      });
+      setReplyTo(null);
+      sounds.playSendClick();
+    } catch (e: any) {
+      showToast(e.message || 'Voice upload failed');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const stopAndPreviewVoice = () => {
+    const rec = recorderRef.current;
+    if (!rec || rec.state === 'inactive') {
+      cleanupVoice();
+      return;
+    }
+    const duration = Math.max(1, getCurrentVoiceDurationSec());
+    const sampled = downsampleWaveform(voiceWaveformRef.current);
+
+    rec.onstop = () => {
+      const blob = new Blob(voiceChunksRef.current, { type: rec.mimeType || 'audio/webm' });
+      cleanupVoice();
+      if (blob.size < 200) return;
+      const url = URL.createObjectURL(blob);
+      setVoicePreview({ blob, url, duration, waveform: sampled });
+    };
+    rec.stop();
+  };
+
+  const sendPreviewedVoice = async () => {
+    if (!voicePreview) return;
+    const { blob, url, duration, waveform } = voicePreview;
+    setVoicePreview(null);
+    URL.revokeObjectURL(url);
+    await uploadAndSendVoiceBlob(blob, duration, waveform);
+  };
+
   const stopAndSendVoice = () => {
     const rec = recorderRef.current;
     if (!rec || rec.state === 'inactive') {
       cleanupVoice();
       return;
     }
-    const duration = Math.max(1, (Date.now() - voiceStartRef.current) / 1000);
-    const rawWave = voiceWaveformRef.current;
-    // Downsample waveform to 28 bars
-    const sampled: number[] = [];
-    for (let i = 0; i < 28; i++) {
-      const idx = Math.floor((i / 28) * rawWave.length);
-      sampled.push(rawWave[idx] || 25);
-    }
+    const duration = Math.max(1, getCurrentVoiceDurationSec());
+    const sampled = downsampleWaveform(voiceWaveformRef.current);
 
     rec.onstop = async () => {
       const blob = new Blob(voiceChunksRef.current, { type: rec.mimeType || 'audio/webm' });
       cleanupVoice();
-      if (blob.size < 200) return;
-      setUploading(true);
-      try {
-        const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
-        const uploaded = await api.upload(blob, `voice-${Date.now()}.${ext}`);
-        await api.post(`/api/chats/${chat.id}/messages`, {
-          type: 'voice',
-          mediaUrl: uploaded.url,
-          mediaName: uploaded.name,
-          mediaSize: uploaded.size,
-          mediaMime: uploaded.mime,
-          mediaDuration: duration,
-          mediaWaveform: sampled,
-          replyToId: replyToMessage?.id || '',
-        });
-        setReplyTo(null);
-        sounds.playSendClick();
-      } catch (e: any) {
-        showToast(e.message || 'Voice upload failed');
-      } finally {
-        setUploading(false);
-      }
+      await uploadAndSendVoiceBlob(blob, duration, sampled);
     };
     rec.stop();
   };
@@ -631,30 +786,110 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
                   flex: 1,
                   overflowY: 'auto',
                   padding: 12,
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(3, 1fr)',
-                  gap: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
                 }}
               >
-                {BUILTIN_STICKERS.map((stk) => (
-                  <button
-                    key={stk.id}
-                    onClick={() => sendSticker(stk)}
-                    style={{
-                      background: stk.bg,
-                      borderRadius: 16,
-                      padding: '12px 6px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: 4,
-                      transition: 'transform 0.12s',
-                    }}
-                  >
-                    <span style={{ fontSize: 34 }}>{stk.emoji}</span>
-                    <span style={{ fontSize: 11.5, fontWeight: 700, color: stk.accent }}>{stk.label}</span>
-                  </button>
-                ))}
+                {/* Add Custom Sticker Button + Custom Stickers Grid */}
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      {t(lang, 'customStickers')}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: 12 }}
+                      disabled={uploadingSticker}
+                      onClick={() => stickerInputRef.current?.click()}
+                    >
+                      <Plus size={14} />
+                      {uploadingSticker ? '...' : t(lang, 'addSticker')}
+                    </button>
+                  </div>
+                  {customStickers.length > 0 && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                      {customStickers.map((stk) => {
+                        const canDelete = user && (stk.creatorId === user.id || user.isAdmin);
+                        return (
+                          <div
+                            key={stk.id}
+                            onClick={() => sendCustomSticker(stk)}
+                            style={{
+                              position: 'relative',
+                              background: 'var(--bg-surface)',
+                              borderRadius: 14,
+                              padding: 6,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              height: 86,
+                              cursor: 'pointer',
+                              border: '1px solid var(--border-subtle)',
+                            }}
+                          >
+                            <img
+                              src={stk.imageUrl}
+                              alt=""
+                              style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 10 }}
+                            />
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteCustomSticker(e, stk.id)}
+                                style={{
+                                  position: 'absolute',
+                                  top: 3,
+                                  right: 3,
+                                  width: 20,
+                                  height: 20,
+                                  borderRadius: '50%',
+                                  background: 'rgba(0,0,0,0.68)',
+                                  color: '#fff',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                                title={lang === 'fa' ? 'حذف' : 'Delete'}
+                              >
+                                <X size={12} />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Built-in Stickers */}
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                    {t(lang, 'builtinStickers')}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                    {BUILTIN_STICKERS.map((stk) => (
+                      <button
+                        key={stk.id}
+                        onClick={() => sendSticker(stk)}
+                        style={{
+                          background: stk.bg,
+                          borderRadius: 16,
+                          padding: '12px 6px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: 4,
+                          transition: 'transform 0.12s',
+                        }}
+                      >
+                        <span style={{ fontSize: 34 }}>{stk.emoji}</span>
+                        <span style={{ fontSize: 11.5, fontWeight: 700, color: stk.accent }}>{stk.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -769,42 +1004,82 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
             e.target.value = '';
           }}
         />
+        <input
+          ref={stickerInputRef}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) handleUploadCustomSticker(f);
+            e.target.value = '';
+          }}
+        />
 
         {/* Composer Row */}
         <div className="composer-bar">
-          {isRecordingVoice ? (
+          {voicePreview ? (
             <div
               className="composer-box"
               style={{
                 alignItems: 'center',
-                padding: '8px 14px',
+                padding: '6px 10px',
                 justifyContent: 'space-between',
-                height: 48,
+                minHeight: 52,
+                gap: 6,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ color: 'var(--danger)', width: 34, height: 34 }}
+                onClick={discardVoicePreview}
+                title={t(lang, 'cancel')}
+              >
+                <Trash2 size={18} />
+              </button>
+              <div style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+                <VoicePlayer
+                  src={voicePreview.url}
+                  duration={voicePreview.duration}
+                  waveform={voicePreview.waveform}
+                />
+              </div>
+            </div>
+          ) : isRecordingVoice ? (
+            <div
+              className="composer-box"
+              style={{
+                alignItems: 'center',
+                padding: '6px 10px',
+                justifyContent: 'space-between',
+                height: 48,
+                gap: 6,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span
                   style={{
                     width: 10,
                     height: 10,
                     borderRadius: '50%',
-                    background: '#e53935',
-                    animation: 'pulseRing 1.2s infinite',
+                    background: voicePaused ? '#ff9500' : '#e53935',
+                    animation: voicePaused ? 'none' : 'pulseRing 1.2s infinite',
                   }}
                 />
-                <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', fontSize: 13.5 }}>
                   {formatDuration(voiceSeconds)}
                 </span>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 3, height: 26 }}>
-                {liveBars.map((h, i) => (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 2.5, height: 24, overflow: 'hidden' }}>
+                {liveBars.slice(-14).map((h, i) => (
                   <div
                     key={i}
                     style={{
                       width: 3,
                       height: `${Math.max(15, h)}%`,
-                      background: 'var(--accent-bright)',
+                      background: voicePaused ? 'var(--text-secondary)' : 'var(--accent-bright)',
                       borderRadius: 2,
                       transition: 'height 0.1s',
                     }}
@@ -812,9 +1087,35 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
                 ))}
               </div>
 
-              <button className="icon-btn" style={{ color: 'var(--danger)' }} onClick={cancelVoiceRecording} title={t(lang, 'cancel')}>
-                <Trash2 size={19} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 34, height: 34 }}
+                  onClick={togglePauseVoice}
+                  title={voicePaused ? t(lang, 'resume') : t(lang, 'pause')}
+                >
+                  {voicePaused ? <Play size={17} /> : <Pause size={17} />}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn accent"
+                  style={{ width: 34, height: 34 }}
+                  onClick={stopAndPreviewVoice}
+                  title={t(lang, 'voicePreview')}
+                >
+                  <Square size={15} fill="currentColor" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ color: 'var(--danger)', width: 34, height: 34 }}
+                  onClick={cancelVoiceRecording}
+                  title={t(lang, 'cancel')}
+                >
+                  <Trash2 size={18} />
+                </button>
+              </div>
             </div>
           ) : (
             <div className="composer-box">
@@ -874,7 +1175,11 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
           )}
 
           {/* Primary Action Circle Button */}
-          {isRecordingVoice ? (
+          {voicePreview ? (
+            <button type="button" className="composer-action-btn" onClick={sendPreviewedVoice} disabled={uploading} title={t(lang, 'send')}>
+              <Send size={21} />
+            </button>
+          ) : isRecordingVoice ? (
             <button type="button" className="composer-action-btn recording" onClick={stopAndSendVoice} title={t(lang, 'send')}>
               <Send size={21} />
             </button>

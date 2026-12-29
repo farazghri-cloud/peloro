@@ -4,6 +4,33 @@ import { queryAll, queryOne, runQuery } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { emitToChat, emitToUser, formatMessage } from '../services/chatHelper';
 import { sendMessagePushNotifications } from '../services/pushService';
+import { extractFirstUrl, fetchLinkPreview } from '../services/linkPreview';
+
+function enrichMessageLinkPreview(messageId: string, chatId: string, text: string) {
+  const url = extractFirstUrl(text);
+  if (!url) return;
+  fetchLinkPreview(url)
+    .then((preview) => {
+      if (!preview) return;
+      const latest = queryOne<any>('SELECT * FROM messages WHERE id = ? AND is_deleted = 0', messageId);
+      if (!latest) return;
+      let meta: Record<string, any> = {};
+      try {
+        meta = JSON.parse(latest.metadata || '{}');
+      } catch {
+        meta = {};
+      }
+      meta.linkPreview = preview;
+      runQuery('UPDATE messages SET metadata = ? WHERE id = ?', JSON.stringify(meta), messageId);
+      const updated = queryOne('SELECT * FROM messages WHERE id = ?', messageId);
+      if (!updated) return;
+      const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', chatId);
+      for (const m of members) {
+        emitToUser(m.user_id, 'message:updated', formatMessage(updated, m.user_id));
+      }
+    })
+    .catch(() => {});
+}
 
 const router = Router();
 router.use(authMiddleware);
@@ -186,6 +213,11 @@ router.post('/chats/:chatId/messages', (req: AuthRequest, res: Response) => {
   // Deliver real background Web Push to recipients (even when their app is closed!)
   sendMessagePushNotifications(String(chatId), req.userId, formatted);
 
+  // Non-blocking rich link preview fetch (SSRF-protected, fails silently offline)
+  if (type === 'text' && content) {
+    enrichMessageLinkPreview(msgId, String(chatId), content);
+  }
+
   res.status(201).json({ message: formatted });
 });
 
@@ -218,6 +250,10 @@ router.patch('/messages/:messageId', (req: AuthRequest, res: Response) => {
   const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', msg.chat_id);
   for (const m of members) {
     emitToUser(m.user_id, 'message:updated', formatMessage(updated, m.user_id));
+  }
+
+  if (msg.type === 'text') {
+    enrichMessageLinkPreview(String(messageId), String(msg.chat_id), content);
   }
 
   res.json({ message: formatMessage(updated, req.userId) });

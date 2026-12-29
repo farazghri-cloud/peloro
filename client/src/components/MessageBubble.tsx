@@ -121,7 +121,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     const el = target as HTMLElement | null;
     if (!el || !el.closest) return false;
     return Boolean(
-      el.closest('button, a, img, video, audio, input, .video-note-wrap, .voice-wave, .msg-reply-box, .msg-spoiler, .reaction-pill, .tg-media-placeholder, .tg-file-card, .tg-view-once-card')
+      el.closest('button, a, img, video, audio, input, .video-note-wrap, .voice-wave, .msg-reply-box, .msg-spoiler, .reaction-pill, .tg-media-placeholder, .tg-file-card, .tg-view-once-card, .link-preview-card')
     );
   };
 
@@ -495,36 +495,53 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             />
           )}
 
-          {message.type === 'sticker' && (
-            <div
-              style={{
-                width: 146,
-                height: 146,
-                borderRadius: 28,
-                background: message.metadata?.bg || 'linear-gradient(135deg,#37aee2,#1e96c8)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 8px 24px rgba(0,0,0,0.28)',
-                userSelect: 'none',
-              }}
-            >
-              <span style={{ fontSize: 64, lineHeight: 1 }}>{message.metadata?.emoji || message.content || '✨'}</span>
-              {message.metadata?.label && (
-                <span
+          {message.type === 'sticker' &&
+            (message.metadata?.imageUrl || message.mediaUrl ? (
+              <div style={{ width: 152, height: 152, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <img
+                  src={message.metadata?.imageUrl || message.mediaUrl}
+                  alt={message.metadata?.label || 'Sticker'}
+                  draggable={false}
                   style={{
-                    marginTop: 6,
-                    fontSize: 13,
-                    fontWeight: 700,
-                    color: message.metadata?.accent || '#fff',
+                    maxWidth: 152,
+                    maxHeight: 152,
+                    objectFit: 'contain',
+                    borderRadius: 16,
+                    filter: 'drop-shadow(0 6px 16px rgba(0,0,0,0.32))',
+                    pointerEvents: 'none',
                   }}
-                >
-                  {message.metadata.label}
-                </span>
-              )}
-            </div>
-          )}
+                />
+              </div>
+            ) : (
+              <div
+                style={{
+                  width: 146,
+                  height: 146,
+                  borderRadius: 28,
+                  background: message.metadata?.bg || 'linear-gradient(135deg,#37aee2,#1e96c8)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: '0 8px 24px rgba(0,0,0,0.28)',
+                  userSelect: 'none',
+                }}
+              >
+                <span style={{ fontSize: 64, lineHeight: 1 }}>{message.metadata?.emoji || message.content || '✨'}</span>
+                {message.metadata?.label && (
+                  <span
+                    style={{
+                      marginTop: 6,
+                      fontSize: 13,
+                      fontWeight: 700,
+                      color: message.metadata?.accent || '#fff',
+                    }}
+                  >
+                    {message.metadata.label}
+                  </span>
+                )}
+              </div>
+            ))}
 
           {message.type === 'poll' && message.poll && (
             <div style={{ minWidth: 250 }}>
@@ -623,6 +640,37 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
           {message.content && message.type !== 'sticker' && message.type !== 'poll' && (
             <div className="msg-text">{renderFormattedText(message.content)}</div>
+          )}
+
+          {message.type === 'text' && message.metadata?.linkPreview && (
+            <a
+              href={message.metadata.linkPreview.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="link-preview-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {message.metadata.linkPreview.siteName && (
+                <div className="link-preview-site">{message.metadata.linkPreview.siteName}</div>
+              )}
+              {message.metadata.linkPreview.title && (
+                <div className="link-preview-title">{message.metadata.linkPreview.title}</div>
+              )}
+              {message.metadata.linkPreview.description && (
+                <div className="link-preview-desc">{message.metadata.linkPreview.description}</div>
+              )}
+              {message.metadata.linkPreview.image && (
+                <img
+                  src={message.metadata.linkPreview.image}
+                  alt=""
+                  className="link-preview-img"
+                  loading="lazy"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                  }}
+                />
+              )}
+            </a>
           )}
 
           {/* Meta Timestamp + Checks */}

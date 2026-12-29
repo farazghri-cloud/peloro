@@ -54,6 +54,8 @@ interface PeloroStore {
   folderTab: FolderTab;
   theme: ThemeMode;
   wallpaper: WallpaperStyle;
+  customWallpaperUrl: string;
+  fontSize: number;
   lang: LangCode;
   soundEnabled: boolean;
   notificationsEnabled: boolean;
@@ -96,6 +98,8 @@ interface PeloroStore {
   setFolderTab: (tab: FolderTab) => void;
   setTheme: (theme: ThemeMode) => void;
   setWallpaper: (wp: WallpaperStyle) => void;
+  setCustomWallpaperUrl: (url: string) => void;
+  setFontSize: (px: number) => void;
   setLang: (lang: LangCode) => void;
   setSoundEnabled: (enabled: boolean) => void;
   setNotificationsEnabled: (enabled: boolean) => void;
@@ -110,6 +114,11 @@ interface PeloroStore {
 
 const savedTheme = (localStorage.getItem('peloro_theme') as ThemeMode) || 'night';
 const savedWallpaper = (localStorage.getItem('peloro_wallpaper') as WallpaperStyle) || 'doodle';
+const savedCustomWallpaper = localStorage.getItem('peloro_custom_wallpaper') || '';
+const savedFontSize = (() => {
+  const n = Number(localStorage.getItem('peloro_font_size'));
+  return Number.isFinite(n) && n >= 12 && n <= 20 ? n : 14.5;
+})();
 const savedLang = (localStorage.getItem('peloro_lang') as LangCode) || 'fa';
 const savedSound = localStorage.getItem('peloro_sound') !== 'false';
 const savedNotif = localStorage.getItem('peloro_notifications') !== 'false';
@@ -168,6 +177,8 @@ export const useStore = create<PeloroStore>((set, get) => ({
   folderTab: 'all',
   theme: savedTheme,
   wallpaper: savedWallpaper,
+  customWallpaperUrl: savedCustomWallpaper,
+  fontSize: savedFontSize,
   lang: savedLang,
   soundEnabled: savedSound,
   notificationsEnabled: savedNotif,
@@ -523,6 +534,16 @@ export const useStore = create<PeloroStore>((set, get) => ({
   setWallpaper: (wallpaper) => {
     localStorage.setItem('peloro_wallpaper', wallpaper);
     set({ wallpaper });
+  },
+  setCustomWallpaperUrl: (customWallpaperUrl) => {
+    if (customWallpaperUrl) localStorage.setItem('peloro_custom_wallpaper', customWallpaperUrl);
+    else localStorage.removeItem('peloro_custom_wallpaper');
+    set({ customWallpaperUrl });
+  },
+  setFontSize: (px) => {
+    const clamped = Math.max(12, Math.min(20, Math.round(px * 2) / 2));
+    localStorage.setItem('peloro_font_size', String(clamped));
+    set({ fontSize: clamped });
   },
   setLang: (lang) => {
     localStorage.setItem('peloro_lang', lang);
