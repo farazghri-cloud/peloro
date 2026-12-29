@@ -40,6 +40,7 @@ export const Sidebar: React.FC = () => {
     setFolderTab,
     setActiveModal,
     setQrModalData,
+    setProfileGallery,
     theme,
     setTheme,
     lang,
@@ -362,12 +363,27 @@ export const Sidebar: React.FC = () => {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-                <Avatar
-                  name={user?.displayName || 'U'}
-                  url={user?.avatarUrl}
-                  color={user?.avatarColor}
-                  size={56}
-                />
+                <div
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => {
+                    if (!user) return;
+                    setDrawerOpen(false);
+                    setProfileGallery({
+                      userId: user.id,
+                      displayName: user.displayName,
+                      avatarColor: user.avatarColor,
+                      fallbackUrl: user.avatarUrl,
+                    });
+                  }}
+                  title={t(lang, 'profilePhotos')}
+                >
+                  <Avatar
+                    name={user?.displayName || 'U'}
+                    url={user?.avatarUrl}
+                    color={user?.avatarColor}
+                    size={56}
+                  />
+                </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                   {user && (
                     <button

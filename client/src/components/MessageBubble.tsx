@@ -108,6 +108,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     setCommentsMessage,
     triggerEffect,
     setLightboxUrl,
+    setProfileGallery,
     setViewOnceMedia,
     showToast,
   } = useStore();
@@ -348,12 +349,26 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         )}
 
         {!isMine && chat.type === 'group' && message.sender && (
-          <Avatar
-            name={message.sender.displayName}
-            url={message.sender.avatarUrl}
-            color={message.sender.avatarColor}
-            size={34}
-          />
+          <div
+            style={{ cursor: 'pointer', flexShrink: 0 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!message.sender) return;
+              setProfileGallery({
+                userId: message.sender.id,
+                displayName: message.sender.displayName,
+                avatarColor: message.sender.avatarColor,
+                fallbackUrl: message.sender.avatarUrl,
+              });
+            }}
+          >
+            <Avatar
+              name={message.sender.displayName}
+              url={message.sender.avatarUrl}
+              color={message.sender.avatarColor}
+              size={34}
+            />
+          </div>
         )}
 
         {isMine && !selectionMode && (

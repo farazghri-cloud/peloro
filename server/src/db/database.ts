@@ -279,6 +279,15 @@ export function initDatabase() {
       viewed_at INTEGER NOT NULL,
       PRIMARY KEY (story_id, viewer_id)
     );
+
+    CREATE TABLE IF NOT EXISTS user_photos (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      url TEXT NOT NULL,
+      is_main INTEGER DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_photos_user ON user_photos(user_id, created_at DESC);
   `);
 
   // Safe migrations for existing databases
@@ -312,6 +321,23 @@ export function initDatabase() {
   }
   if (!chatCols.includes('slow_mode_seconds')) {
     db.exec('ALTER TABLE chats ADD COLUMN slow_mode_seconds INTEGER DEFAULT 0;');
+  }
+
+  // Backfill existing user avatars into user_photos gallery if not already present
+  const existingAvatarUsers = queryAll<{ id: string; avatar_url: string; created_at: number }>(
+    `SELECT u.id, u.avatar_url, u.created_at FROM users u
+     WHERE u.avatar_url IS NOT NULL AND u.avatar_url != ''
+       AND NOT EXISTS(SELECT 1 FROM user_photos up WHERE up.user_id = u.id)`
+  );
+  for (const u of existingAvatarUsers) {
+    runQuery(
+      `INSERT OR IGNORE INTO user_photos (id, user_id, url, is_main, created_at)
+       VALUES (?, ?, ?, 1, ?)`,
+      `legacy_${u.id}`,
+      u.id,
+      u.avatar_url,
+      u.created_at || Date.now()
+    );
   }
 
   // Default app settings

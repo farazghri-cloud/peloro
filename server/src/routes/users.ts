@@ -1,7 +1,25 @@
 import { Router, Response } from 'express';
+import { v4 as uuidv4 } from 'uuid';
 import { normalizePhone, queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { emitToUser, formatChatForUser, getSocketServer } from '../services/chatHelper';
+
+function getUserPhotosFormatted(userId: string) {
+  return queryAll<any>(
+    `SELECT id, user_id, url, is_main, created_at
+     FROM user_photos
+     WHERE user_id = ?
+     ORDER BY is_main DESC, created_at DESC
+     LIMIT 30`,
+    userId
+  ).map((p) => ({
+    id: p.id,
+    userId: p.user_id,
+    url: p.url,
+    isMain: Boolean(p.is_main),
+    createdAt: p.created_at,
+  }));
+}
 
 const router = Router();
 router.use(authMiddleware);
@@ -94,6 +112,26 @@ router.patch('/me', (req: AuthRequest, res: Response) => {
   }
   if (avatarUrl !== undefined) {
     runQuery('UPDATE users SET avatar_url = ? WHERE id = ?', avatarUrl, req.userId);
+    if (avatarUrl) {
+      const existingPhoto = queryOne<{ id: string }>(
+        'SELECT id FROM user_photos WHERE user_id = ? AND url = ?',
+        req.userId,
+        avatarUrl
+      );
+      runQuery('UPDATE user_photos SET is_main = 0 WHERE user_id = ?', req.userId);
+      if (existingPhoto) {
+        runQuery('UPDATE user_photos SET is_main = 1 WHERE id = ?', existingPhoto.id);
+      } else {
+        runQuery(
+          'INSERT INTO user_photos (id, user_id, url, is_main, created_at) VALUES (?, ?, ?, 1, ?)',
+          uuidv4(),
+          req.userId,
+          avatarUrl,
+          Date.now()
+        );
+      }
+    }
+    getSocketServer()?.emit('user:avatar', { userId: req.userId, avatarUrl });
   }
   if (lastSeenPrivacy && ['everyone', 'contacts', 'nobody'].includes(lastSeenPrivacy)) {
     runQuery('UPDATE users SET last_seen_privacy = ? WHERE id = ?', lastSeenPrivacy, req.userId);
@@ -208,6 +246,127 @@ router.delete('/me/blocked/:targetId', (req: AuthRequest, res: Response) => {
   runQuery('DELETE FROM blocked_users WHERE user_id = ? AND blocked_id = ?', req.userId, targetId);
   notifyPrivateChatBlockChange(req.userId!, targetId);
   res.json({ ok: true });
+});
+
+// ---- Multi-Photo User Profile Gallery (Telegram-style) ----
+router.post('/me/photos', (req: AuthRequest, res: Response) => {
+  const url = String(req.body.url || '').trim();
+  if (!url) {
+    res.status(400).json({ error: 'Photo url is required' });
+    return;
+  }
+
+  const countRow = queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM user_photos WHERE user_id = ?', req.userId);
+  if (countRow && countRow.cnt >= 20) {
+    res.status(400).json({ error: 'Maximum 20 profile photos allowed' });
+    return;
+  }
+
+  const id = uuidv4();
+  const now = Date.now();
+  runQuery('UPDATE user_photos SET is_main = 0 WHERE user_id = ?', req.userId);
+  runQuery(
+    'INSERT INTO user_photos (id, user_id, url, is_main, created_at) VALUES (?, ?, ?, 1, ?)',
+    id,
+    req.userId,
+    url,
+    now
+  );
+  runQuery('UPDATE users SET avatar_url = ? WHERE id = ?', url, req.userId);
+  getSocketServer()?.emit('user:avatar', { userId: req.userId, avatarUrl: url });
+
+  const updated = queryOne('SELECT * FROM users WHERE id = ?', req.userId);
+  res.status(201).json({
+    photo: { id, userId: req.userId, url, isMain: true, createdAt: now },
+    photos: getUserPhotosFormatted(req.userId!),
+    user: sanitizeUser(updated),
+  });
+});
+
+router.patch('/me/photos/:photoId/main', (req: AuthRequest, res: Response) => {
+  const photoId = String(req.params.photoId);
+  const photo = queryOne<any>(
+    'SELECT * FROM user_photos WHERE id = ? AND user_id = ?',
+    photoId,
+    req.userId
+  );
+  if (!photo) {
+    res.status(404).json({ error: 'Photo not found' });
+    return;
+  }
+
+  runQuery('UPDATE user_photos SET is_main = 0 WHERE user_id = ?', req.userId);
+  runQuery('UPDATE user_photos SET is_main = 1 WHERE id = ?', photoId);
+  runQuery('UPDATE users SET avatar_url = ? WHERE id = ?', photo.url, req.userId);
+  getSocketServer()?.emit('user:avatar', { userId: req.userId, avatarUrl: photo.url });
+
+  const updated = queryOne('SELECT * FROM users WHERE id = ?', req.userId);
+  res.json({
+    photos: getUserPhotosFormatted(req.userId!),
+    user: sanitizeUser(updated),
+  });
+});
+
+router.delete('/me/photos/:photoId', (req: AuthRequest, res: Response) => {
+  const photoId = String(req.params.photoId);
+  const photo = queryOne<any>(
+    'SELECT * FROM user_photos WHERE id = ? AND user_id = ?',
+    photoId,
+    req.userId
+  );
+  if (!photo) {
+    res.status(404).json({ error: 'Photo not found' });
+    return;
+  }
+
+  runQuery('DELETE FROM user_photos WHERE id = ? AND user_id = ?', photoId, req.userId);
+
+  let nextMainUrl: string | null = null;
+  if (photo.is_main) {
+    const nextPhoto = queryOne<any>(
+      'SELECT * FROM user_photos WHERE user_id = ? ORDER BY created_at DESC LIMIT 1',
+      req.userId
+    );
+    if (nextPhoto) {
+      runQuery('UPDATE user_photos SET is_main = 1 WHERE id = ?', nextPhoto.id);
+      nextMainUrl = nextPhoto.url;
+    } else {
+      nextMainUrl = '';
+    }
+    runQuery('UPDATE users SET avatar_url = ? WHERE id = ?', nextMainUrl, req.userId);
+    getSocketServer()?.emit('user:avatar', { userId: req.userId, avatarUrl: nextMainUrl });
+  }
+
+  const updated = queryOne('SELECT * FROM users WHERE id = ?', req.userId);
+  res.json({
+    photos: getUserPhotosFormatted(req.userId!),
+    user: sanitizeUser(updated),
+  });
+});
+
+router.get('/:id/photos', (req: AuthRequest, res: Response) => {
+  const targetId = String(req.params.id);
+  const target = queryOne<any>('SELECT id, avatar_url FROM users WHERE id = ?', targetId);
+  if (!target) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  // Respect Telegram privacy: blocked users cannot view profile photos
+  if (targetId !== req.userId) {
+    const blockedByTarget = queryOne(
+      'SELECT 1 FROM blocked_users WHERE user_id = ? AND blocked_id = ?',
+      targetId,
+      req.userId
+    );
+    if (blockedByTarget) {
+      res.json({ photos: [] });
+      return;
+    }
+  }
+
+  const photos = getUserPhotosFormatted(targetId);
+  res.json({ photos });
 });
 
 router.get('/:id', (req: AuthRequest, res: Response) => {

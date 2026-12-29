@@ -16,6 +16,7 @@ import {
   QrCode,
   Search,
   Smartphone,
+  Star,
   Trash2,
   Video,
   X,
@@ -32,7 +33,7 @@ import {
 import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
 import { api } from '../lib/api';
-import { AccentPreset, CallRecord, ThemeMode, User, WallpaperStyle } from '../types';
+import { AccentPreset, CallRecord, ThemeMode, User, UserPhoto, WallpaperStyle } from '../types';
 import { Avatar } from './Avatar';
 import { saveMediaSafely } from './MediaCard';
 import { formatChatDate, formatDuration } from '../lib/format';
@@ -70,6 +71,8 @@ export const Modals: React.FC = () => {
     fontSize,
     setFontSize,
     setQrModalData,
+    profileGallery,
+    setProfileGallery,
     lang,
     setLang,
     soundEnabled,
@@ -101,6 +104,7 @@ export const Modals: React.FC = () => {
   const [profPhone, setProfPhone] = useState(user?.phone || '');
   const [profStatusEmoji, setProfStatusEmoji] = useState(user?.statusEmoji || '');
   const [profAvatarColor, setProfAvatarColor] = useState(user?.avatarColor || '#65aadd');
+  const [myPhotos, setMyPhotos] = useState<UserPhoto[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [blockedList, setBlockedList] = useState<User[]>([]);
   const [curPass, setCurPass] = useState('');
@@ -148,6 +152,7 @@ export const Modals: React.FC = () => {
       setDeletePass('');
       api.get('/api/auth/sessions').then((r) => setSessions(r.sessions || [])).catch(() => {});
       api.get('/api/users/me/blocked').then((r) => setBlockedList(r.blocked || [])).catch(() => {});
+      api.get<{ photos: UserPhoto[] }>(`/api/users/${user.id}/photos`).then((r) => setMyPhotos(r.photos || [])).catch(() => {});
     }
     if (activeModal === 'calls') {
       api.get('/api/calls').then((r) => setCallHistory(r.calls || [])).catch(() => {});
@@ -183,6 +188,12 @@ export const Modals: React.FC = () => {
   }, [activeModal]);
 
   useEffect(() => {
+    if (activeModal === 'settings' && !profileGallery && user) {
+      api.get<{ photos: UserPhoto[] }>(`/api/users/${user.id}/photos`).then((r) => setMyPhotos(r.photos || [])).catch(() => {});
+    }
+  }, [profileGallery]);
+
+  useEffect(() => {
     if (activeModal !== 'new_group' && activeModal !== 'new_chat' && activeModal !== 'contacts') return;
     const timer = setTimeout(() => {
       api
@@ -198,8 +209,9 @@ export const Modals: React.FC = () => {
   const handleAvatarChange = async (file: File) => {
     try {
       const up = await api.upload(file, file.name);
-      const { user: updated } = await api.patch('/api/users/me', { avatarUrl: up.url });
-      updateUser(updated);
+      const res = await api.post<{ photos: UserPhoto[]; user: User }>('/api/users/me/photos', { url: up.url });
+      setMyPhotos(res.photos || []);
+      if (res.user) updateUser(res.user);
       showToast(t(lang, 'save'));
     } catch (e: any) {
       showToast(e.message);
@@ -670,6 +682,77 @@ export const Modals: React.FC = () => {
                     >
                       <QrCode size={21} />
                     </button>
+                  </div>
+
+                  {/* Multi-Photo Profile Gallery Manager */}
+                  <div style={{ background: 'var(--bg-surface)', borderRadius: 12, padding: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        {t(lang, 'profilePhotos')} ({myPhotos.length})
+                      </span>
+                      <label className="btn-secondary" style={{ padding: '4px 9px', fontSize: 11.5, cursor: 'pointer' }}>
+                        <Plus size={13} />
+                        {t(lang, 'addProfilePhoto')}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          hidden
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleAvatarChange(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                    {myPhotos.length > 0 && (
+                      <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+                        {myPhotos.map((p) => (
+                          <div
+                            key={p.id}
+                            onClick={() =>
+                              setProfileGallery({
+                                userId: user.id,
+                                displayName: user.displayName,
+                                avatarColor: user.avatarColor,
+                                fallbackUrl: user.avatarUrl,
+                                initialPhotoId: p.id,
+                              })
+                            }
+                            style={{
+                              position: 'relative',
+                              width: 56,
+                              height: 56,
+                              borderRadius: 12,
+                              overflow: 'hidden',
+                              flexShrink: 0,
+                              cursor: 'pointer',
+                              border: p.isMain ? '2px solid var(--accent-bright)' : '1px solid var(--border-subtle)',
+                            }}
+                          >
+                            <img src={p.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                            {p.isMain && (
+                              <span
+                                style={{
+                                  position: 'absolute',
+                                  top: 3,
+                                  right: 3,
+                                  width: 18,
+                                  height: 18,
+                                  borderRadius: '50%',
+                                  background: 'rgba(0,0,0,0.7)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <Star size={11} fill="#facc15" color="#facc15" />
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div>

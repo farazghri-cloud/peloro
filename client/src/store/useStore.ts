@@ -9,6 +9,7 @@ import {
   LangCode,
   Message,
   MessageEffectType,
+  ProfileGalleryTarget,
   QrModalData,
   StoryGroup,
   ThemeMode,
@@ -43,6 +44,7 @@ interface PeloroStore {
   forwardMessageIds: string[];
   commentsMessage: Message | null;
   qrModalData: QrModalData | null;
+  profileGallery: ProfileGalleryTarget | null;
   activeEffect: { id: number; type: MessageEffectType } | null;
   selectedMessageIds: string[];
   draftsByChat: Record<string, string>;
@@ -97,6 +99,7 @@ interface PeloroStore {
   onPresence: (userId: string, isOnline: boolean, lastSeen: number) => void;
   onUserStatusEmoji: (userId: string, statusEmoji: string) => void;
   onUserAvatarColor: (userId: string, avatarColor: string) => void;
+  onUserAvatar: (userId: string, avatarUrl: string) => void;
   onActivity: (chatId: string, userId: string, displayName: string, activity: ChatActivity['activity']) => void;
 
   setReplyTo: (msg: Message | null) => void;
@@ -105,6 +108,7 @@ interface PeloroStore {
   setForwardMessageIds: (ids: string[]) => void;
   setCommentsMessage: (msg: Message | null) => void;
   setQrModalData: (data: QrModalData | null) => void;
+  setProfileGallery: (target: ProfileGalleryTarget | null) => void;
   triggerEffect: (type: MessageEffectType) => void;
   clearEffect: (id: number) => void;
   toggleSelectMessage: (id: string) => void;
@@ -193,6 +197,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
   forwardMessageIds: [],
   commentsMessage: null,
   qrModalData: null,
+  profileGallery: null,
   activeEffect: null,
   selectedMessageIds: [],
   draftsByChat: savedDrafts,
@@ -566,6 +571,17 @@ export const useStore = create<PeloroStore>((set, get) => ({
     }));
   },
 
+  onUserAvatar: (userId, avatarUrl) => {
+    set((s) => ({
+      user: s.user && s.user.id === userId ? { ...s.user, avatarUrl } : s.user,
+      chats: s.chats.map((c) =>
+        c.peer?.id === userId && !c.blockedByPeer && !c.isDeletedAccount
+          ? { ...c, avatarUrl, peer: { ...c.peer, avatarUrl } }
+          : c
+      ),
+    }));
+  },
+
   onActivity: (chatId, userId, displayName, activity) => {
     if (userId === get().user?.id) return;
     const timerKey = `${chatId}:${userId}`;
@@ -607,6 +623,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
   setForwardMessageIds: (ids) => set({ forwardMessageIds: ids, forwardMessage: null }),
   setCommentsMessage: (commentsMessage) => set({ commentsMessage }),
   setQrModalData: (qrModalData) => set({ qrModalData }),
+  setProfileGallery: (profileGallery) => set({ profileGallery }),
   triggerEffect: (type) => set({ activeEffect: { id: Date.now() + Math.floor(Math.random() * 1000), type } }),
   clearEffect: (id) => set((s) => (s.activeEffect?.id === id ? { activeEffect: null } : s)),
   toggleSelectMessage: (id) =>

@@ -1306,6 +1306,136 @@ a:hover {
   z-index: 10;
 }
 
+/* Telegram Multi-Photo Profile Gallery Viewer */
+.profile-gallery-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 640;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.profile-gallery-card {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  height: 100%;
+  max-height: 92vh;
+  background: #0b1320;
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  color: #fff;
+}
+
+@media (max-width: 860px) {
+  .profile-gallery-card {
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+.profile-gallery-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  user-select: none;
+}
+
+.profile-gallery-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.52);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s;
+}
+
+.profile-gallery-nav:hover {
+  background: rgba(0, 0, 0, 0.78);
+}
+
+.profile-gallery-nav.prev {
+  left: 10px;
+}
+
+.profile-gallery-nav.next {
+  right: 10px;
+}
+
+.profile-gallery-thumbs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px 6px;
+  overflow-x: auto;
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.profile-gallery-thumb {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  opacity: 0.6;
+  flex-shrink: 0;
+  transition: opacity 0.15s, border-color 0.15s;
+}
+
+.profile-gallery-thumb.active {
+  opacity: 1;
+  border-color: var(--accent-bright);
+}
+
+.profile-gallery-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.profile-gallery-main-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.profile-gallery-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px 14px;
+  background: rgba(0, 0, 0, 0.72);
+}
+
 .msg-text code {
   background: rgba(0, 0, 0, 0.25);
   padding: 1px 5px;

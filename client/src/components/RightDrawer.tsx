@@ -40,6 +40,7 @@ export const RightDrawer: React.FC = () => {
     removeChat,
     setLightboxUrl,
     setQrModalData,
+    setProfileGallery,
     lang,
     showToast,
   } = useStore();
@@ -396,21 +397,44 @@ export const RightDrawer: React.FC = () => {
               />
             </label>
           ) : (
-            <Avatar
-              name={
-                chat.type === 'saved'
-                  ? t(lang, 'savedMessages')
-                  : chat.isDeletedAccount
-                    ? t(lang, 'deletedAccount')
-                    : chat.title
-              }
-              url={chat.avatarUrl}
-              color={chat.avatarColor}
-              size={84}
-              isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
-              type={chat.type}
-              deleted={Boolean(chat.isDeletedAccount)}
-            />
+            <div
+              style={{
+                cursor:
+                  (chat.type === 'private' && chat.peer && !chat.isDeletedAccount && !chat.blockedByPeer) ||
+                  Boolean(chat.avatarUrl)
+                    ? 'pointer'
+                    : 'default',
+              }}
+              onClick={() => {
+                if (chat.type === 'private' && chat.peer && !chat.isDeletedAccount && !chat.blockedByPeer) {
+                  setProfileGallery({
+                    userId: chat.peer.id,
+                    displayName: chat.peer.displayName,
+                    avatarColor: chat.peer.avatarColor,
+                    fallbackUrl: chat.peer.avatarUrl,
+                  });
+                } else if (chat.avatarUrl) {
+                  setLightboxUrl(chat.avatarUrl);
+                }
+              }}
+              title={t(lang, 'profilePhotos')}
+            >
+              <Avatar
+                name={
+                  chat.type === 'saved'
+                    ? t(lang, 'savedMessages')
+                    : chat.isDeletedAccount
+                      ? t(lang, 'deletedAccount')
+                      : chat.title
+                }
+                url={chat.avatarUrl}
+                color={chat.avatarColor}
+                size={84}
+                isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
+                type={chat.type}
+                deleted={Boolean(chat.isDeletedAccount)}
+              />
+            </div>
           )}
 
           <div style={{ fontWeight: 700, fontSize: 18, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -691,7 +715,19 @@ export const RightDrawer: React.FC = () => {
                       : '';
                 return (
                   <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 4px' }}>
-                    <Avatar name={m.displayName} url={m.avatarUrl} color={m.avatarColor} size={36} isOnline={m.isOnline} />
+                    <div
+                      style={{ cursor: 'pointer', flexShrink: 0 }}
+                      onClick={() =>
+                        setProfileGallery({
+                          userId: m.id,
+                          displayName: m.displayName,
+                          avatarColor: m.avatarColor,
+                          fallbackUrl: m.avatarUrl,
+                        })
+                      }
+                    >
+                      <Avatar name={m.displayName} url={m.avatarUrl} color={m.avatarColor} size={36} isOnline={m.isOnline} />
+                    </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

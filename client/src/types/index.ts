@@ -224,6 +224,22 @@ export interface QrModalData {
   type?: 'private' | 'group' | 'channel';
 }
 
+export interface UserPhoto {
+  id: string;
+  userId: string;
+  url: string;
+  isMain: boolean;
+  createdAt: number;
+}
+
+export interface ProfileGalleryTarget {
+  userId: string;
+  displayName: string;
+  avatarColor?: string;
+  fallbackUrl?: string;
+  initialPhotoId?: string;
+}
+
 export type ThemeMode = 'night' | 'day' | 'tinted' | 'midnight';
 export type WallpaperStyle = 'doodle' | 'gradient' | 'minimal' | 'ocean';
 export type LangCode = 'fa' | 'en';

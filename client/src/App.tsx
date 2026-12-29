@@ -12,6 +12,7 @@ import { Modals } from './components/Modals';
 import { FoldersModal } from './components/FoldersModal';
 import { CommentsModal } from './components/CommentsModal';
 import { QrCodeModal } from './components/QrCodeModal';
+import { ProfilePhotosModal } from './components/ProfilePhotosModal';
 import { MessageEffectsOverlay } from './components/MessageEffectsOverlay';
 import { AdminPanel } from './components/AdminPanel';
 import { IosInstallBanner, PermissionsModal } from './components/PermissionsModal';
@@ -34,6 +35,7 @@ export const App: React.FC = () => {
     onPresence,
     onUserStatusEmoji,
     onUserAvatarColor,
+    onUserAvatar,
     fetchStories,
     onActivity,
     upsertChat,
@@ -112,6 +114,7 @@ export const App: React.FC = () => {
     const handlePresence = (d: any) => onPresence(d.userId, d.isOnline, d.lastSeen);
     const handleUserStatus = (d: any) => onUserStatusEmoji(d.userId, d.statusEmoji || '');
     const handleUserAvatarColor = (d: any) => onUserAvatarColor(d.userId, d.avatarColor || '#65aadd');
+    const handleUserAvatar = (d: any) => onUserAvatar(d.userId, d.avatarUrl || '');
     const handleStoriesUpdated = () => fetchStories();
     const handleActivity = (d: any) => onActivity(d.chatId, d.userId, d.displayName, d.activity);
 
@@ -175,6 +178,7 @@ export const App: React.FC = () => {
     sock.on('user:presence', handlePresence);
     sock.on('user:status', handleUserStatus);
     sock.on('user:avatar_color', handleUserAvatarColor);
+    sock.on('user:avatar', handleUserAvatar);
     sock.on('stories:updated', handleStoriesUpdated);
     sock.on('chat:activity', handleActivity);
     sock.on('call:ringing', handleCallRinging);
@@ -194,6 +198,7 @@ export const App: React.FC = () => {
       sock.off('user:presence', handlePresence);
       sock.off('user:status', handleUserStatus);
       sock.off('user:avatar_color', handleUserAvatarColor);
+      sock.off('user:avatar', handleUserAvatar);
       sock.off('stories:updated', handleStoriesUpdated);
       sock.off('chat:activity', handleActivity);
       sock.off('call:ringing', handleCallRinging);
@@ -234,6 +239,7 @@ export const App: React.FC = () => {
       <FoldersModal />
       <CommentsModal />
       <QrCodeModal />
+      <ProfilePhotosModal />
       <MessageEffectsOverlay />
       <AdminPanel />
       <PermissionsModal />
