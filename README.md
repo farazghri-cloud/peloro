@@ -27,8 +27,9 @@ curl -fsSL https://raw.githubusercontent.com/farazghri-cloud/peloro/main/install
 peloro status       # مشاهده وضعیت سرویس
 peloro restart      # ری‌استارت کردن پلورو
 peloro logs         # مشاهده لاگ‌های زنده
-peloro update       # آپدیت به آخرین نسخه از گیت‌هاب
-sudo peloro enable-ssl  # فعال‌سازی یا تغییر دامنه و SSL
+peloro update              # آپدیت به آخرین نسخه از گیت‌هاب
+sudo peloro make-admin ID  # ارتقای کاربر به مدیر کل (Super Admin)
+sudo peloro enable-ssl     # فعال‌سازی یا تغییر دامنه و SSL
 sudo peloro uninstall   # حذف کامل از سرور
 ```
 

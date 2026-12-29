@@ -10,6 +10,8 @@ export interface User {
   lastSeen: number;
   lastSeenPrivacy: 'everyone' | 'contacts' | 'nobody';
   verified: boolean;
+  isAdmin?: boolean;
+  isBanned?: boolean;
   createdAt: number;
   role?: 'owner' | 'admin' | 'member';
   nickname?: string;

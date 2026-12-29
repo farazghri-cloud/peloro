@@ -374,6 +374,14 @@ case "$CMD" in
     systemctl restart peloro
     echo "Peloro updated and restarted!"
     ;;
+  make-admin)
+    TARGET_USER="${2:-}"
+    if [[ -z "$TARGET_USER" ]]; then
+      echo "Usage: sudo peloro make-admin <username>"
+      exit 1
+    fi
+    node -e "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync('/opt/peloro/server/data/peloro.db'); const u = process.argv[1].replace(/^@/, '').toLowerCase(); const r = db.prepare('UPDATE users SET is_admin = 1, verified = 1 WHERE LOWER(username) = ?').run(u); if (!r.changes) { console.error('User not found: ' + u); process.exit(1); } console.log('Promoted @' + u + ' to Super Admin!');" "$TARGET_USER"
+    ;;
   enable-ssl)
     if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
       echo "Run with sudo: sudo peloro enable-ssl"
@@ -437,6 +445,7 @@ NGX
     echo "  peloro restart      Restart Peloro server"
     echo "  peloro logs         Follow live logs"
     echo "  peloro update       Pull latest version & rebuild"
+    echo "  peloro make-admin   Promote a user to Super Admin (peloro make-admin <username>)"
     echo "  peloro enable-ssl   Configure domain & Let's Encrypt SSL"
     echo "  peloro uninstall    Remove Peloro from server"
     ;;

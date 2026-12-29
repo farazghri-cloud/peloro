@@ -1,7 +1,15 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
-import { queryAll, queryOne, runQuery, pickAvatarColor, sanitizeUser } from '../db/database';
+import {
+  getAppSetting,
+  normalizePhone,
+  pickAvatarColor,
+  queryAll,
+  queryOne,
+  runQuery,
+  sanitizeUser,
+} from '../db/database';
 import { authMiddleware, AuthRequest, signToken } from '../middleware/auth';
 
 const router = Router();
@@ -16,29 +24,61 @@ function parseDeviceInfo(req: Request): string {
   return 'Peloro Web';
 }
 
+router.get('/config', (_req: Request, res: Response) => {
+  const countRow = queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users');
+  const regEnabled = (countRow?.cnt || 0) === 0 || getAppSetting('registration_enabled', 'true') === 'true';
+  res.json({ registrationEnabled: regEnabled });
+});
+
+router.get('/check-username', (req: Request, res: Response) => {
+  const raw = String(req.query.username || '').trim().replace(/^@/, '').toLowerCase();
+  if (!/^[a-z0-9_]{3,32}$/.test(raw)) {
+    res.json({ valid: false, available: false, reason: 'invalid_format' });
+    return;
+  }
+  const existing = queryOne('SELECT id FROM users WHERE LOWER(username) = ?', raw);
+  res.json({
+    valid: true,
+    available: !existing,
+    reason: existing ? 'taken' : undefined,
+  });
+});
+
 router.post('/register', async (req: Request, res: Response) => {
   try {
-    const rawUsername = String(req.body.username || '').trim().replace(/^@/, '').toLowerCase();
-    const displayName = String(req.body.displayName || '').trim();
-    const password = String(req.body.password || '');
-    const phone = String(req.body.phone || '').trim();
+    const userCountRow = queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users');
+    const isFirstUser = (userCountRow?.cnt || 0) === 0;
 
-    if (!/^[a-z0-9_]{3,32}$/.test(rawUsername)) {
-      res.status(400).json({ error: 'Username must be 3-32 characters (a-z, 0-9, _)' });
+    if (!isFirstUser && getAppSetting('registration_enabled', 'true') !== 'true') {
+      res.status(403).json({ error: 'ثبت‌نام کاربران جدید توسط مدیر غیرفعال شده است / Registration is disabled' });
       return;
     }
+
+    const displayName = String(req.body.displayName || '').trim();
+    const rawUsername = String(req.body.username || '').trim().replace(/^@/, '').toLowerCase();
+    const phone = normalizePhone(req.body.phone || '');
+    const password = String(req.body.password || '');
+
     if (!displayName || displayName.length < 1 || displayName.length > 64) {
-      res.status(400).json({ error: 'Display name is required (max 64 chars)' });
+      res.status(400).json({ error: 'وارد کردن نام الزامی است / Display name is required' });
+      return;
+    }
+    if (!/^[a-z0-9_]{3,32}$/.test(rawUsername)) {
+      res.status(400).json({ error: 'آیدی باید ۳ تا ۳۲ کاراکتر (حروف انگلیسی، عدد یا _) باشد / Invalid username' });
+      return;
+    }
+    if (!phone || !/^\+?[0-9]{7,18}$/.test(phone)) {
+      res.status(400).json({ error: 'وارد کردن شماره تماس معتبر الزامی است / Valid phone number is required' });
       return;
     }
     if (password.length < 6) {
-      res.status(400).json({ error: 'Password must be at least 6 characters' });
+      res.status(400).json({ error: 'رمز عبور باید حداقل ۶ کاراکتر باشد / Password must be at least 6 characters' });
       return;
     }
 
-    const existing = queryOne('SELECT id FROM users WHERE username = ?', rawUsername);
+    const existing = queryOne('SELECT id FROM users WHERE LOWER(username) = ?', rawUsername);
     if (existing) {
-      res.status(409).json({ error: 'Username is already taken' });
+      res.status(409).json({ error: 'این آیدی قبلاً توسط کاربر دیگری ثبت شده است / Username is already taken' });
       return;
     }
 
@@ -47,15 +87,21 @@ router.post('/register', async (req: Request, res: Response) => {
     const passwordHash = await bcrypt.hash(password, 10);
     const avatarColor = pickAvatarColor(rawUsername);
 
+    // First user ever registered becomes Super Admin automatically
+    const adminExists = queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users WHERE is_admin = 1');
+    const makeAdmin = !adminExists || adminExists.cnt === 0 ? 1 : 0;
+
     runQuery(
-      `INSERT INTO users (id, username, display_name, password_hash, phone, avatar_color, last_seen, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO users (id, username, display_name, password_hash, phone, avatar_color, verified, is_admin, is_banned, last_seen, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
       userId,
       rawUsername,
       displayName,
       passwordHash,
       phone,
       avatarColor,
+      makeAdmin,
+      makeAdmin,
       now,
       now
     );
@@ -77,19 +123,6 @@ router.post('/register', async (req: Request, res: Response) => {
       userId,
       now
     );
-
-    // Auto-join default community chats if they exist
-    const defaults = queryAll<{ id: string; type: string }>(
-      `SELECT id, type FROM chats WHERE username IN ('peloro_general', 'peloro_news')`
-    );
-    for (const c of defaults) {
-      runQuery(
-        `INSERT OR IGNORE INTO chat_members (chat_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)`,
-        c.id,
-        userId,
-        now
-      );
-    }
 
     const sessionId = uuidv4();
     const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
@@ -115,27 +148,34 @@ router.post('/register', async (req: Request, res: Response) => {
 
 router.post('/login', async (req: Request, res: Response) => {
   try {
-    const identifier = String(req.body.username || '').trim().replace(/^@/, '').toLowerCase();
+    const rawIdentifier = String(req.body.username || '').trim();
+    const cleanUsername = rawIdentifier.replace(/^@/, '').toLowerCase();
+    const cleanPhone = normalizePhone(rawIdentifier);
     const password = String(req.body.password || '');
 
-    if (!identifier || !password) {
-      res.status(400).json({ error: 'Username and password are required' });
+    if (!cleanUsername || !password) {
+      res.status(400).json({ error: 'آیدی و رمز عبور الزامی است / Username and password are required' });
       return;
     }
 
     const user = queryOne<any>(
-      'SELECT * FROM users WHERE username = ? OR (phone != "" AND phone = ?)',
-      identifier,
-      identifier
+      `SELECT * FROM users WHERE LOWER(username) = ? OR (phone != '' AND phone = ?) LIMIT 1`,
+      cleanUsername,
+      cleanPhone
     );
     if (!user) {
-      res.status(401).json({ error: 'Invalid credentials' });
+      res.status(401).json({ error: 'آیدی یا رمز عبور اشتباه است / Invalid username or password' });
+      return;
+    }
+
+    if (user.is_banned) {
+      res.status(403).json({ error: 'حساب کاربری شما توسط مدیر مسدود شده است / Account suspended' });
       return;
     }
 
     const valid = await bcrypt.compare(password, user.password_hash);
     if (!valid) {
-      res.status(401).json({ error: 'Invalid credentials' });
+      res.status(401).json({ error: 'آیدی یا رمز عبور اشتباه است / Invalid username or password' });
       return;
     }
 
@@ -188,7 +228,7 @@ router.get('/sessions', authMiddleware, (req: AuthRequest, res: Response) => {
 });
 
 router.delete('/sessions/:id', authMiddleware, (req: AuthRequest, res: Response) => {
-  runQuery('DELETE FROM sessions WHERE id = ? AND user_id = ?', req.params.id, req.userId);
+  runQuery('DELETE FROM sessions WHERE id = ? AND user_id = ?', String(req.params.id), req.userId);
   res.json({ ok: true });
 });
 

@@ -50,7 +50,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
         ? `${m.senderId === user?.id ? (lang === 'fa' ? 'شما' : 'You') : m.sender.displayName}: `
         : '';
 
-    let body = m.content;
+    let body = (m.content || '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/~~(.*?)~~/g, '$1').replace(/\|\|(.*?)\|\|/g, '•••');
     if (m.type === 'voice') body = `🎙️ ${t(lang, 'voiceMessage')}`;
     else if (m.type === 'video_note') body = `⭕ ${t(lang, 'videoMessage')}`;
     else if (m.type === 'image') body = `🖼️ ${m.content || t(lang, 'photo')}`;

@@ -11,6 +11,7 @@ export interface AuthPayload {
 export interface AuthRequest extends Request {
   userId?: string;
   sessionId?: string;
+  isAdmin?: boolean;
 }
 
 export function signToken(payload: AuthPayload): string {
@@ -39,14 +40,40 @@ export function authMiddleware(req: AuthRequest, res: Response, next: NextFuncti
     return;
   }
 
-  const session = queryOne('SELECT id, user_id FROM sessions WHERE id = ? AND user_id = ?', payload.sessionId, payload.userId);
+  const session = queryOne(
+    'SELECT id, user_id FROM sessions WHERE id = ? AND user_id = ?',
+    payload.sessionId,
+    payload.userId
+  );
   if (!session) {
     res.status(401).json({ error: 'Session revoked' });
+    return;
+  }
+
+  const user = queryOne<{ is_admin: number; is_banned: number }>(
+    'SELECT is_admin, is_banned FROM users WHERE id = ?',
+    payload.userId
+  );
+  if (!user) {
+    res.status(401).json({ error: 'User not found' });
+    return;
+  }
+  if (user.is_banned) {
+    res.status(403).json({ error: 'Account has been suspended by admin' });
     return;
   }
 
   runQuery('UPDATE sessions SET last_active = ? WHERE id = ?', Date.now(), payload.sessionId);
   req.userId = payload.userId;
   req.sessionId = payload.sessionId;
+  req.isAdmin = Boolean(user.is_admin);
+  next();
+}
+
+export function adminMiddleware(req: AuthRequest, res: Response, next: NextFunction) {
+  if (!req.isAdmin) {
+    res.status(403).json({ error: 'Admin privileges required' });
+    return;
+  }
   next();
 }

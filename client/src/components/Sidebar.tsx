@@ -10,6 +10,7 @@ import {
   Phone,
   Search,
   Settings,
+  Shield,
   Sun,
   UserPlus,
   Users,
@@ -338,11 +339,31 @@ export const Sidebar: React.FC = () => {
                   {theme === 'day' ? <Moon size={20} /> : <Sun size={20} />}
                 </button>
               </div>
-              <div style={{ fontWeight: 700, fontSize: 16 }}>{user?.displayName}</div>
+              <div style={{ fontWeight: 700, fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>{user?.displayName}</span>
+                {user?.isAdmin && (
+                  <span style={{ fontSize: 10.5, background: 'rgba(255,255,255,0.2)', padding: '1px 6px', borderRadius: 6 }}>
+                    ADMIN
+                  </span>
+                )}
+              </div>
               <div style={{ fontSize: 13, opacity: 0.8 }}>@{user?.username}</div>
             </div>
 
             <div style={{ padding: 8, flex: 1, overflowY: 'auto' }}>
+              {user?.isAdmin && (
+                <button
+                  className="popover-item"
+                  style={{ color: 'var(--accent-bright)', fontWeight: 600 }}
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    setActiveModal('admin');
+                  }}
+                >
+                  <Shield size={18} color="var(--accent-bright)" />
+                  {t(lang, 'adminPanel')}
+                </button>
+              )}
               <button className="popover-item" onClick={openSavedMessages}>
                 <Bookmark size={18} color="var(--accent-bright)" />
                 {t(lang, 'savedMessages')}

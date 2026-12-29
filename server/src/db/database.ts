@@ -1,5 +1,4 @@
 import { DatabaseSync } from 'node:sqlite';
-import { v4 as uuidv4 } from 'uuid';
 import { config } from '../config';
 
 export const db = new DatabaseSync(config.dbPath);
@@ -22,6 +21,18 @@ export function runQuery(sql: string, ...params: any[]) {
   return db.prepare(sql).run(...params);
 }
 
+export function normalizeDigits(input: string): string {
+  const persian = '۰۱۲۳۴۵۶۷۸۹';
+  const arabic = '٠١٢٣٤٥٦٧٨٩';
+  return input
+    .replace(/[۰-۹]/g, (d) => String(persian.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String(arabic.indexOf(d)));
+}
+
+export function normalizePhone(input: string): string {
+  return normalizeDigits(String(input || '').trim()).replace(/[\s\-()]/g, '');
+}
+
 export const AVATAR_COLORS = [
   '#e17076',
   '#faa774',
@@ -40,8 +51,27 @@ export function pickAvatarColor(seed: string): string {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 }
 
+export function getAppSetting(key: string, fallback = ''): string {
+  const row = queryOne<{ value: string }>('SELECT value FROM app_settings WHERE key = ?', key);
+  return row ? row.value : fallback;
+}
+
+export function setAppSetting(key: string, value: string) {
+  runQuery(
+    `INSERT INTO app_settings (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    key,
+    value
+  );
+}
+
 export function initDatabase() {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       username TEXT UNIQUE NOT NULL COLLATE NOCASE,
@@ -55,6 +85,8 @@ export function initDatabase() {
       last_seen INTEGER DEFAULT 0,
       last_seen_privacy TEXT DEFAULT 'everyone',
       verified INTEGER DEFAULT 0,
+      is_admin INTEGER DEFAULT 0,
+      is_banned INTEGER DEFAULT 0,
       created_at INTEGER NOT NULL
     );
 
@@ -183,57 +215,36 @@ export function initDatabase() {
     );
   `);
 
+  // Safe migrations for existing databases
+  const cols = queryAll<{ name: string }>('PRAGMA table_info(users)').map((c) => c.name);
+  if (!cols.includes('is_admin')) {
+    db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER DEFAULT 0;');
+  }
+  if (!cols.includes('is_banned')) {
+    db.exec('ALTER TABLE users ADD COLUMN is_banned INTEGER DEFAULT 0;');
+  }
+
+  // Default app settings
+  if (!getAppSetting('registration_enabled')) {
+    setAppSetting('registration_enabled', 'true');
+  }
+
+  // Remove legacy unowned auto-seeded chats if present from v1.0
+  runQuery(
+    `DELETE FROM chats WHERE owner_id IS NULL AND username IN ('peloro_general', 'peloro_news')`
+  );
+
+  // Ensure earliest user is admin if no admin exists yet
+  const adminCount = queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users WHERE is_admin = 1');
+  if (!adminCount || adminCount.cnt === 0) {
+    const firstUser = queryOne<{ id: string }>('SELECT id FROM users ORDER BY created_at ASC LIMIT 1');
+    if (firstUser) {
+      runQuery('UPDATE users SET is_admin = 1, verified = 1 WHERE id = ?', firstUser.id);
+    }
+  }
+
   // Reset online statuses on fresh boot
   runQuery('UPDATE users SET is_online = 0');
-
-  seedDefaultCommunity();
-}
-
-function seedDefaultCommunity() {
-  const now = Date.now();
-  const generalChat = queryOne('SELECT id FROM chats WHERE username = ?', 'peloro_general');
-  if (!generalChat) {
-    const groupId = uuidv4();
-    runQuery(
-      `INSERT INTO chats (id, type, title, username, description, avatar_color, invite_code, created_at, updated_at)
-       VALUES (?, 'group', 'Peloro General', 'peloro_general', 'گروه عمومی پلورو — خوش آمدید! / Official Peloro community group.', '#65aadd', ?, ?, ?)`,
-      groupId,
-      'peloro-general',
-      now,
-      now
-    );
-    runQuery(
-      `INSERT INTO messages (id, chat_id, sender_id, type, content, created_at, updated_at)
-       VALUES (?, ?, NULL, 'system', ?, ?, ?)`,
-      uuidv4(),
-      groupId,
-      'به پیام‌رسان Peloro خوش آمدید! 🎉 چت، ویس، ویدیو مسیج، تماس صوتی و تصویری آماده است.',
-      now,
-      now
-    );
-  }
-
-  const newsChannel = queryOne('SELECT id FROM chats WHERE username = ?', 'peloro_news');
-  if (!newsChannel) {
-    const chanId = uuidv4();
-    runQuery(
-      `INSERT INTO chats (id, type, title, username, description, avatar_color, invite_code, created_at, updated_at)
-       VALUES (?, 'channel', 'Peloro Announcements', 'peloro_news', 'کانال رسمی اخبار و امکانات پلورو / Official Peloro updates.', '#a695e7', ?, ?, ?)`,
-      chanId,
-      'peloro-news',
-      now,
-      now
-    );
-    runQuery(
-      `INSERT INTO messages (id, chat_id, sender_id, type, content, created_at, updated_at)
-       VALUES (?, ?, NULL, 'text', ?, ?, ?)`,
-      uuidv4(),
-      chanId,
-      '🚀 **Peloro Messenger** راه‌اندازی شد!\n\n✨ امکانات فعال:\n• چت سریع و آنی، ریپلای، فوروارد، ادیت، پین و ری‌اکشن\n• ارسال **ویس** با نمایشگر موج صدا و سرعت پخش\n• ارسال **ویدیو مسیج دایره‌ای** (Video Notes) مشابه تلگرام\n• **تماس صوتی و تصویری** WebRTC به همراه اشتراک صفحه\n• گروه، کانال، نظرسنجی، پیام‌های ذخیره شده و پیام‌های خودتخریب',
-      now,
-      now
-    );
-  }
 }
 
 export function sanitizeUser(u: any) {
@@ -250,6 +261,8 @@ export function sanitizeUser(u: any) {
     lastSeen: u.last_seen || 0,
     lastSeenPrivacy: u.last_seen_privacy || 'everyone',
     verified: Boolean(u.verified),
+    isAdmin: Boolean(u.is_admin),
+    isBanned: Boolean(u.is_banned),
     createdAt: u.created_at,
   };
 }

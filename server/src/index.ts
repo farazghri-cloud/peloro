@@ -15,6 +15,7 @@ import chatRoutes from './routes/chats';
 import messageRoutes from './routes/messages';
 import uploadRoutes from './routes/upload';
 import callRoutes from './routes/calls';
+import adminRoutes from './routes/admin';
 import { setupSocketIO } from './socket/handler';
 
 initDatabase();
@@ -65,6 +66,7 @@ app.use('/api/chats', chatRoutes);
 app.use('/api', messageRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/calls', callRoutes);
+app.use('/api/admin', adminRoutes);
 
 // Serve built frontend in production
 if (fs.existsSync(config.clientDistDir)) {

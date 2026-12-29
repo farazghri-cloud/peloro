@@ -102,6 +102,11 @@ export function setupSocketIO(io: SocketServer) {
       next(new Error('Session expired'));
       return;
     }
+    const u = queryOne<{ is_banned: number }>('SELECT is_banned FROM users WHERE id = ?', payload.userId);
+    if (!u || u.is_banned) {
+      next(new Error('Account suspended'));
+      return;
+    }
     (socket as any).userId = payload.userId;
     (socket as any).sessionId = payload.sessionId;
     next();

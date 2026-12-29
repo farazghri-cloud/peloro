@@ -30,6 +30,7 @@ interface PeloroStore {
   activeModal:
     | 'none'
     | 'settings'
+    | 'admin'
     | 'new_group'
     | 'new_channel'
     | 'new_chat'

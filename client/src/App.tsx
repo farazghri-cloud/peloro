@@ -8,6 +8,7 @@ import { ChatWindow } from './components/ChatWindow';
 import { RightDrawer } from './components/RightDrawer';
 import { CallOverlay } from './components/CallOverlay';
 import { Modals } from './components/Modals';
+import { AdminPanel } from './components/AdminPanel';
 
 export const App: React.FC = () => {
   const {
@@ -90,6 +91,11 @@ export const App: React.FC = () => {
       if (d?.error) showToast(d.error);
     };
 
+    const handleBanned = () => {
+      showToast('Account suspended by administrator');
+      useStore.getState().logout();
+    };
+
     sock.on('message:new', handleNewMsg);
     sock.on('message:updated', handleUpdMsg);
     sock.on('message:deleted', handleDelMsg);
@@ -103,6 +109,7 @@ export const App: React.FC = () => {
     sock.on('call:incoming', handleCallIncoming);
     sock.on('call:ended', handleCallEnded);
     sock.on('call:error', handleCallError);
+    sock.on('account:banned', handleBanned);
 
     return () => {
       sock.off('message:new', handleNewMsg);
@@ -118,6 +125,7 @@ export const App: React.FC = () => {
       sock.off('call:incoming', handleCallIncoming);
       sock.off('call:ended', handleCallEnded);
       sock.off('call:error', handleCallError);
+      sock.off('account:banned', handleBanned);
     };
   }, [user?.id]);
 
@@ -148,6 +156,7 @@ export const App: React.FC = () => {
       <RightDrawer />
       <CallOverlay />
       <Modals />
+      <AdminPanel />
       {toast && <div className="peloro-toast">{toast}</div>}
     </div>
   );
