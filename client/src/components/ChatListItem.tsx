@@ -1,14 +1,17 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Archive,
   Check,
   CheckCheck,
+  Mail,
+  MailOpen,
   Megaphone,
-  Mic,
   Pin,
+  Trash2,
   Users,
-  Video,
+  Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { Chat } from '../types';
 import { Avatar } from './Avatar';
@@ -24,11 +27,19 @@ interface ChatListItemProps {
 }
 
 export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSelect }) => {
-  const { user, lang, activitiesByChat, upsertChat } = useStore();
+  const { user, lang, activitiesByChat, upsertChat, removeChat, showToast } = useStore();
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteForEveryone, setDeleteForEveryone] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const longPressTimerRef = useRef<number | null>(null);
+  const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTriggeredRef = useRef<boolean>(false);
 
   const activities = (activitiesByChat[chat.id] || []).filter((a) => a.expiresAt > Date.now());
   const displayName = chat.type === 'saved' ? t(lang, 'savedMessages') : chat.title;
+  const isUnread = chat.unreadCount > 0 || chat.unreadMark;
 
   const renderPreview = () => {
     if (activities.length > 0) {
@@ -72,6 +83,46 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
     );
   };
 
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    longPressTriggeredRef.current = false;
+    touchStartPosRef.current = { x: touch.clientX, y: touch.clientY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      navigator.vibrate?.(15);
+      setMenuPos({ x: touch.clientX, y: touch.clientY });
+    }, 450);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const start = touchStartPosRef.current;
+    const touch = e.touches[0];
+    if (!start || !touch) return;
+    if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) {
+      cancelLongPress();
+    }
+  };
+
+  const handleTouchEnd = () => {
+    cancelLongPress();
+  };
+
+  const handleClick = () => {
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      return;
+    }
+    onSelect();
+  };
+
   const toggleSetting = async (patch: Record<string, any>) => {
     setMenuPos(null);
     try {
@@ -82,15 +133,62 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
     }
   };
 
+  const toggleUnread = async () => {
+    setMenuPos(null);
+    try {
+      if (isUnread) {
+        await api.post(`/api/chats/${chat.id}/read`);
+        const { chat: updated } = await api.patch<{ chat: Chat }>(`/api/chats/${chat.id}/settings`, {
+          unreadMark: false,
+        });
+        upsertChat({ ...updated, unreadCount: 0, unreadMark: false });
+      } else {
+        const { chat: updated } = await api.patch<{ chat: Chat }>(`/api/chats/${chat.id}/settings`, {
+          unreadMark: true,
+        });
+        upsertChat(updated);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const confirmDeleteChat = async () => {
+    setDeleting(true);
+    try {
+      const res = await api.delete(`/api/chats/${chat.id}?forEveryone=${deleteForEveryone}`);
+      setDeleteDialogOpen(false);
+      if (res.clearedOnly) {
+        upsertChat({ ...chat, lastMessage: null, unreadCount: 0, unreadMark: false });
+        showToast(t(lang, 'clearHistory'));
+      } else {
+        removeChat(chat.id);
+        showToast(t(lang, 'deleteChat'));
+      }
+    } catch (e: any) {
+      showToast(e.message || 'Delete failed');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const canDeleteForEveryone =
+    chat.type === 'private' ||
+    ((chat.type === 'group' || chat.type === 'channel') && (chat.myRole === 'owner' || chat.myRole === 'admin'));
+
   return (
     <>
       <div
         className={`chat-item ${active ? 'active' : ''}`}
-        onClick={onSelect}
+        onClick={handleClick}
         onContextMenu={(e) => {
           e.preventDefault();
           setMenuPos({ x: e.clientX, y: e.clientY });
         }}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
       >
         <Avatar
           name={displayName}
@@ -124,12 +222,12 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
 
           <div className="chat-row-bottom">
             <div className="chat-sub">{renderPreview()}</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              {chat.pinned && !chat.unreadCount && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              {chat.pinned && (
                 <Pin size={13} style={{ color: active ? '#fff' : 'var(--text-muted)', transform: 'rotate(35deg)' }} />
               )}
-              {(chat.unreadCount > 0 || chat.unreadMark) && (
-                <span className={`unread-pill ${chat.muted ? 'muted' : ''}`}>
+              {isUnread && (
+                <span className={`unread-pill ${chat.muted ? 'muted' : ''} ${chat.unreadCount === 0 ? 'dot' : ''}`}>
                   {chat.unreadCount > 0 ? chat.unreadCount : ''}
                 </span>
               )}
@@ -138,6 +236,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
         </div>
       </div>
 
+      {/* Chat Long-Press / Right-Click Context Menu */}
       {menuPos && (
         <>
           <div
@@ -151,24 +250,108 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
           <div
             className="popover-menu"
             style={{
-              top: Math.min(menuPos.y, window.innerHeight - 190),
-              left: Math.min(menuPos.x, window.innerWidth - 210),
+              top: Math.max(16, Math.min(menuPos.y, window.innerHeight - 280)),
+              left: Math.max(12, Math.min(menuPos.x - 95, window.innerWidth - 225)),
+              minWidth: 210,
             }}
           >
             <button className="popover-item" onClick={() => toggleSetting({ pinned: !chat.pinned })}>
               <Pin size={16} />
               {chat.pinned ? t(lang, 'unpinChat') : t(lang, 'pinChat')}
             </button>
+            <button className="popover-item" onClick={toggleUnread}>
+              {isUnread ? <MailOpen size={16} /> : <Mail size={16} />}
+              {isUnread ? t(lang, 'markRead') : t(lang, 'markUnread')}
+            </button>
             <button className="popover-item" onClick={() => toggleSetting({ muted: !chat.muted })}>
-              <VolumeX size={16} />
+              {chat.muted ? <Volume2 size={16} /> : <VolumeX size={16} />}
               {chat.muted ? t(lang, 'unmuteChat') : t(lang, 'muteChat')}
             </button>
             <button className="popover-item" onClick={() => toggleSetting({ archived: !chat.archived })}>
               <Archive size={16} />
               {chat.archived ? t(lang, 'unarchiveChat') : t(lang, 'archiveChat')}
             </button>
+
+            <div style={{ height: 1, background: 'var(--border-subtle)', margin: '4px 6px' }} />
+
+            <button
+              className="popover-item danger"
+              onClick={() => {
+                setMenuPos(null);
+                setDeleteForEveryone(false);
+                setDeleteDialogOpen(true);
+              }}
+            >
+              <Trash2 size={16} />
+              {chat.type === 'saved' ? t(lang, 'clearHistory') : t(lang, 'deleteChat')}
+            </button>
           </div>
         </>
+      )}
+
+      {/* Telegram-style Delete Chat Confirmation Dialog */}
+      {deleteDialogOpen && (
+        <div className="modal-backdrop" onClick={() => setDeleteDialogOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: 390 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <Avatar name={displayName} url={chat.avatarUrl} color={chat.avatarColor} size={32} type={chat.type} />
+                <span>{chat.type === 'saved' ? t(lang, 'clearHistory') : t(lang, 'deleteChat')}</span>
+              </span>
+              <button className="icon-btn" onClick={() => setDeleteDialogOpen(false)}>
+                <X size={19} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p style={{ fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                {t(lang, 'deleteChatConfirm')}
+              </p>
+
+              {canDeleteForEveryone && (
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '10px 12px',
+                    background: 'var(--bg-surface)',
+                    borderRadius: 10,
+                    cursor: 'pointer',
+                    fontSize: 13.5,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={deleteForEveryone}
+                    onChange={(e) => setDeleteForEveryone(e.target.checked)}
+                  />
+                  <span>
+                    {chat.type === 'private'
+                      ? lang === 'fa'
+                        ? `برای ${displayName} هم حذف شود`
+                        : `${t(lang, 'alsoDeleteFor')} ${displayName}`
+                      : t(lang, 'alsoDeleteForAll')}
+                  </span>
+                </label>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                <button className="btn-secondary" onClick={() => setDeleteDialogOpen(false)}>
+                  {t(lang, 'cancel')}
+                </button>
+                <button
+                  className="btn-primary"
+                  style={{ background: 'var(--danger)' }}
+                  disabled={deleting}
+                  onClick={confirmDeleteChat}
+                >
+                  <Trash2 size={15} />
+                  {deleting ? '...' : chat.type === 'saved' ? t(lang, 'clearHistory') : t(lang, 'deleteChat')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );

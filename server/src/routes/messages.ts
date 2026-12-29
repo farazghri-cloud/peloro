@@ -165,6 +165,7 @@ router.post('/chats/:chatId/messages', (req: AuthRequest, res: Response) => {
   }
 
   runQuery('UPDATE chats SET updated_at = ? WHERE id = ?', now, chatId);
+  runQuery('UPDATE chat_members SET hidden = 0 WHERE chat_id = ?', chatId);
   runQuery(
     'UPDATE chat_members SET last_read_message_id = ?, unread_mark = 0 WHERE chat_id = ? AND user_id = ?',
     msgId,

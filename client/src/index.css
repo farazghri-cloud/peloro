@@ -442,6 +442,14 @@ a:hover {
   background: var(--badge-bg);
 }
 
+.unread-pill.dot {
+  min-width: 14px;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 50%;
+}
+
 /* Floating Action Button */
 .fab {
   position: absolute;

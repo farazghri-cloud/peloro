@@ -10,7 +10,7 @@ router.use(authMiddleware);
 
 router.get('/', (req: AuthRequest, res: Response) => {
   const rows = queryAll<{ chat_id: string }>(
-    'SELECT chat_id FROM chat_members WHERE user_id = ?',
+    'SELECT chat_id FROM chat_members WHERE user_id = ? AND COALESCE(hidden, 0) = 0',
     req.userId
   );
   const chats = rows
@@ -60,6 +60,11 @@ router.post('/private', (req: AuthRequest, res: Response) => {
   );
 
   if (existing) {
+    runQuery(
+      'UPDATE chat_members SET hidden = 0 WHERE chat_id = ? AND user_id = ?',
+      existing.id,
+      req.userId
+    );
     res.json({ chat: formatChatForUser(existing.id, req.userId!) });
     return;
   }
@@ -445,13 +450,79 @@ router.delete('/:chatId/members/:userId', (req: AuthRequest, res: Response) => {
 });
 
 router.delete('/:chatId/history', (req: AuthRequest, res: Response) => {
-  const { chatId } = req.params;
+  const chatId = String(req.params.chatId);
   runQuery(
-    'UPDATE chat_members SET cleared_before = ? WHERE chat_id = ? AND user_id = ?',
+    'UPDATE chat_members SET cleared_before = ?, unread_mark = 0 WHERE chat_id = ? AND user_id = ?',
     Date.now(),
     chatId,
     req.userId
   );
+  res.json({ ok: true });
+});
+
+router.delete('/:chatId', (req: AuthRequest, res: Response) => {
+  const chatId = String(req.params.chatId);
+  const forEveryone = req.query.forEveryone === 'true';
+
+  const chat = queryOne<any>('SELECT * FROM chats WHERE id = ?', chatId);
+  if (!chat) {
+    res.status(404).json({ error: 'Chat not found' });
+    return;
+  }
+
+  const membership = queryOne<{ role: string }>(
+    'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+    chatId,
+    req.userId
+  );
+  if (!membership) {
+    res.status(403).json({ error: 'Not a member' });
+    return;
+  }
+
+  // Saved Messages can only have its history cleared, never deleted
+  if (chat.type === 'saved') {
+    runQuery(
+      'UPDATE chat_members SET cleared_before = ?, unread_mark = 0 WHERE chat_id = ? AND user_id = ?',
+      Date.now(),
+      chatId,
+      req.userId
+    );
+    res.json({ ok: true, clearedOnly: true });
+    return;
+  }
+
+  if (chat.type === 'private') {
+    if (forEveryone) {
+      const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', chatId);
+      runQuery('DELETE FROM chats WHERE id = ?', chatId);
+      for (const m of members) {
+        emitToUser(m.user_id, 'chat:removed', { chatId });
+      }
+    } else {
+      runQuery(
+        'UPDATE chat_members SET cleared_before = ?, hidden = 1, pinned = 0, unread_mark = 0 WHERE chat_id = ? AND user_id = ?',
+        Date.now(),
+        chatId,
+        req.userId
+      );
+      emitToUser(req.userId!, 'chat:removed', { chatId });
+    }
+    res.json({ ok: true });
+    return;
+  }
+
+  // Group or Channel
+  if (forEveryone && (membership.role === 'owner' || membership.role === 'admin')) {
+    const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', chatId);
+    runQuery('DELETE FROM chats WHERE id = ?', chatId);
+    for (const m of members) {
+      emitToUser(m.user_id, 'chat:removed', { chatId });
+    }
+  } else {
+    runQuery('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?', chatId, req.userId);
+    emitToUser(req.userId!, 'chat:removed', { chatId });
+  }
   res.json({ ok: true });
 });
 

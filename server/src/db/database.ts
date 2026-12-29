@@ -140,6 +140,7 @@ export function initDatabase() {
       unread_mark INTEGER DEFAULT 0,
       last_read_message_id TEXT DEFAULT '',
       cleared_before INTEGER DEFAULT 0,
+      hidden INTEGER DEFAULT 0,
       joined_at INTEGER NOT NULL,
       PRIMARY KEY (chat_id, user_id)
     );
@@ -222,6 +223,10 @@ export function initDatabase() {
   }
   if (!cols.includes('is_banned')) {
     db.exec('ALTER TABLE users ADD COLUMN is_banned INTEGER DEFAULT 0;');
+  }
+  const cmCols = queryAll<{ name: string }>('PRAGMA table_info(chat_members)').map((c) => c.name);
+  if (!cmCols.includes('hidden')) {
+    db.exec('ALTER TABLE chat_members ADD COLUMN hidden INTEGER DEFAULT 0;');
   }
 
   // Default app settings
