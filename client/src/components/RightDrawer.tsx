@@ -17,6 +17,7 @@ import { t } from '../i18n/translations';
 import { api } from '../lib/api';
 import { Chat, Message, User } from '../types';
 import { Avatar } from './Avatar';
+import { AdminStar } from './AdminStar';
 import { formatChatDate, formatFileSize, formatLastSeen } from '../lib/format';
 
 export const RightDrawer: React.FC = () => {
@@ -219,12 +220,15 @@ export const RightDrawer: React.FC = () => {
             type={chat.type}
             deleted={Boolean(chat.isDeletedAccount)}
           />
-          <div style={{ fontWeight: 700, fontSize: 18 }}>
-            {chat.type === 'saved'
-              ? t(lang, 'savedMessages')
-              : chat.isDeletedAccount
-                ? t(lang, 'deletedAccount')
-                : chat.title}
+          <div style={{ fontWeight: 700, fontSize: 18, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>
+              {chat.type === 'saved'
+                ? t(lang, 'savedMessages')
+                : chat.isDeletedAccount
+                  ? t(lang, 'deletedAccount')
+                  : chat.title}
+            </span>
+            {chat.peer?.isAdmin && !chat.isDeletedAccount && <AdminStar size={17} />}
           </div>
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
             {chat.isDeletedAccount || chat.blockedByPeer
@@ -331,7 +335,10 @@ export const RightDrawer: React.FC = () => {
                 <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 4px' }}>
                   <Avatar name={m.displayName} url={m.avatarUrl} color={m.avatarColor} size={36} isOnline={m.isOnline} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{m.displayName}</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span>{m.displayName}</span>
+                      {m.isAdmin && <AdminStar size={14} />}
+                    </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>@{m.username}</div>
                   </div>
                   {m.role !== 'member' && (

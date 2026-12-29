@@ -177,6 +177,8 @@ export function formatMessage(row: any, currentUserId?: string): any {
     isRead = Boolean(readRow && readRow.cnt > 0);
   }
 
+  const hideViewOnceUrl = Boolean(metadata.viewOnce) && row.sender_id !== currentUserId;
+
   return {
     id: row.id,
     chatId: row.chat_id,
@@ -184,7 +186,7 @@ export function formatMessage(row: any, currentUserId?: string): any {
     sender,
     type: row.type,
     content: row.is_deleted ? '' : row.content,
-    mediaUrl: row.is_deleted ? '' : row.media_url,
+    mediaUrl: row.is_deleted || hideViewOnceUrl ? '' : row.media_url,
     mediaName: row.media_name || '',
     mediaSize: row.media_size || 0,
     mediaMime: row.media_mime || '',

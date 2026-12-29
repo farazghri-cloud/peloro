@@ -43,9 +43,14 @@ export const Modals: React.FC = () => {
     activeModal,
     setActiveModal,
     forwardMessage,
+    forwardMessageIds,
     setForwardMessage,
+    setForwardMessageIds,
+    clearSelectedMessages,
     lightboxUrl,
     setLightboxUrl,
+    viewOnceMedia,
+    setViewOnceMedia,
     upsertChat,
     selectChat,
     updateUser,
@@ -304,10 +309,17 @@ export const Modals: React.FC = () => {
   };
 
   const handleForward = async () => {
-    if (!forwardMessage || forwardTargets.length === 0) return;
+    const ids = forwardMessageIds.length > 0 ? forwardMessageIds : forwardMessage ? [forwardMessage.id] : [];
+    if (ids.length === 0 || forwardTargets.length === 0) return;
     try {
-      await api.post(`/api/messages/${forwardMessage.id}/forward`, { targetChatIds: forwardTargets });
+      if (ids.length === 1) {
+        await api.post(`/api/messages/${ids[0]}/forward`, { targetChatIds: forwardTargets });
+      } else {
+        await api.post('/api/messages/batch-forward', { messageIds: ids, targetChatIds: forwardTargets });
+      }
       setForwardMessage(null);
+      setForwardMessageIds([]);
+      clearSelectedMessages();
       setForwardTargets([]);
       showToast(t(lang, 'forward'));
     } catch (err: any) {
@@ -372,13 +384,97 @@ export const Modals: React.FC = () => {
         </div>
       )}
 
-      {/* Forward Message Modal */}
-      {forwardMessage && (
-        <div className="modal-backdrop" onClick={() => setForwardMessage(null)}>
+      {/* Protected View-Once Media Viewer (No Download, disappears on close!) */}
+      {viewOnceMedia && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setViewOnceMedia(null)}
+          onContextMenu={(e) => e.preventDefault()}
+          style={{ zIndex: 650, background: 'rgba(0,0,0,0.94)', flexDirection: 'column', gap: 14 }}
+        >
+          <div
+            style={{
+              position: 'fixed',
+              top: 'calc(16px + env(safe-area-inset-top, 0px))',
+              left: 16,
+              right: 16,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              zIndex: 655,
+            }}
+          >
+            <span
+              style={{
+                background: 'rgba(255, 149, 0, 0.2)',
+                border: '1px solid #ff9500',
+                color: '#ffb143',
+                fontSize: 12.5,
+                fontWeight: 600,
+                padding: '4px 12px',
+                borderRadius: 14,
+              }}
+            >
+              🔥 {t(lang, 'viewOnce')}
+            </span>
+            <button
+              className="icon-btn"
+              style={{ color: '#fff', background: 'rgba(255,255,255,0.14)' }}
+              onClick={() => setViewOnceMedia(null)}
+            >
+              <X size={22} />
+            </button>
+          </div>
+
+          {viewOnceMedia.type === 'video' ? (
+            <video
+              src={viewOnceMedia.url}
+              autoPlay
+              controls
+              controlsList="nodownload"
+              playsInline
+              onClick={(e) => e.stopPropagation()}
+              style={{ maxWidth: '94vw', maxHeight: '78vh', borderRadius: 12 }}
+            />
+          ) : (
+            <img
+              src={viewOnceMedia.url}
+              alt=""
+              draggable={false}
+              style={{ maxWidth: '94vw', maxHeight: '78vh', borderRadius: 12, pointerEvents: 'none' }}
+            />
+          )}
+
+          {viewOnceMedia.caption && (
+            <div style={{ color: '#fff', fontSize: 14.5, textAlign: 'center', maxWidth: '90vw' }}>
+              {viewOnceMedia.caption}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Forward Message Modal (Single or Multi-Select) */}
+      {(forwardMessage || forwardMessageIds.length > 0) && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            setForwardMessage(null);
+            setForwardMessageIds([]);
+          }}
+        >
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <span>{t(lang, 'forwardTo')}</span>
-              <button className="icon-btn" onClick={() => setForwardMessage(null)}>
+              <span>
+                {t(lang, 'forwardTo')}{' '}
+                {forwardMessageIds.length > 1 ? `(${forwardMessageIds.length})` : ''}
+              </span>
+              <button
+                className="icon-btn"
+                onClick={() => {
+                  setForwardMessage(null);
+                  setForwardMessageIds([]);
+                }}
+              >
                 <X size={20} />
               </button>
             </div>
@@ -405,7 +501,13 @@ export const Modals: React.FC = () => {
               })}
             </div>
             <div style={{ padding: 14, borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button className="btn-secondary" onClick={() => setForwardMessage(null)}>
+              <button
+                className="btn-secondary"
+                onClick={() => {
+                  setForwardMessage(null);
+                  setForwardMessageIds([]);
+                }}
+              >
                 {t(lang, 'cancel')}
               </button>
               <button className="btn-primary" disabled={forwardTargets.length === 0} onClick={handleForward}>

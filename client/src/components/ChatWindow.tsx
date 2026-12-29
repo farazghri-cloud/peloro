@@ -3,18 +3,22 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  Forward,
   Info,
   Phone,
   Pin,
   Search,
   Send,
+  Trash2,
   Upload,
   Video,
+  X,
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
 import { formatDateDivider, formatLastSeen } from '../lib/format';
 import { Avatar } from './Avatar';
+import { AdminStar } from './AdminStar';
 import { MessageBubble } from './MessageBubble';
 import { MessageComposer } from './MessageComposer';
 import { api } from '../lib/api';
@@ -28,6 +32,9 @@ export const ChatWindow: React.FC = () => {
     activeChatId,
     messagesByChat,
     activitiesByChat,
+    selectedMessageIds,
+    clearSelectedMessages,
+    setForwardMessageIds,
     fetchMessages,
     rightDrawer,
     setRightDrawer,
@@ -305,64 +312,113 @@ export const ChatWindow: React.FC = () => {
       }}
       onDrop={handleDrop}
     >
-      {/* Top Chat Header */}
+      {/* Top Chat Header — switches to Telegram Multi-Select Action Bar when messages are selected */}
       <header className="chat-header">
-        <div className="chat-header-inner">
-          <button
-            className="icon-btn mobile-back-btn"
-            onClick={() => setMobileView('list')}
-            aria-label="Back"
-          >
-            {lang === 'fa' ? <ArrowRight size={22} /> : <ArrowLeft size={22} />}
-          </button>
-
-          <div
-            className="chat-header-profile"
-            onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}
-          >
-            <Avatar
-              name={displayName}
-              url={chat.avatarUrl}
-              color={chat.avatarColor}
-              size={38}
-              isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
-              type={chat.type}
-              deleted={Boolean(chat.isDeletedAccount)}
-            />
-
-            <div className="chat-header-meta">
-              <div className="chat-header-title">{displayName}</div>
-              <div className="chat-header-subtitle">{renderSubtitle()}</div>
+        {selectedMessageIds.length > 0 ? (
+          <div className="chat-header-inner" style={{ justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button className="icon-btn" onClick={clearSelectedMessages} title={t(lang, 'cancel')}>
+                <X size={21} />
+              </button>
+              <span style={{ fontWeight: 700, fontSize: 15.5 }}>
+                {selectedMessageIds.length} {t(lang, 'selectedCount')}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                className="btn-secondary"
+                style={{ padding: '6px 12px', fontSize: 13 }}
+                onClick={() => setForwardMessageIds(selectedMessageIds)}
+              >
+                <Forward size={16} />
+                {t(lang, 'forward')}
+              </button>
+              <button
+                className="btn-secondary"
+                style={{ padding: '6px 12px', fontSize: 13, color: '#ff6b6b' }}
+                onClick={async () => {
+                  const forAll = window.confirm(
+                    lang === 'fa'
+                      ? `آیا ${selectedMessageIds.length} پیام انتخاب‌شده برای همه حذف شود؟ (انصراف = فقط برای من)`
+                      : `Delete ${selectedMessageIds.length} selected messages for everyone? (Cancel = for me only)`
+                  );
+                  try {
+                    await api.post('/api/messages/batch-delete', {
+                      messageIds: selectedMessageIds,
+                      forEveryone: forAll,
+                    });
+                    clearSelectedMessages();
+                  } catch (e: any) {
+                    showToast(e.message);
+                  }
+                }}
+              >
+                <Trash2 size={16} />
+                {lang === 'fa' ? 'حذف' : 'Delete'}
+              </button>
             </div>
           </div>
+        ) : (
+          <div className="chat-header-inner">
+            <button
+              className="icon-btn mobile-back-btn"
+              onClick={() => setMobileView('list')}
+              aria-label="Back"
+            >
+              {lang === 'fa' ? <ArrowRight size={22} /> : <ArrowLeft size={22} />}
+            </button>
 
-          <div className="chat-header-actions">
-            {chat.type === 'private' && chat.peer && !chat.isDeletedAccount && !chat.blockedByMe && (
-              <>
-                <button className="icon-btn" onClick={() => initiateCall('voice')} title={t(lang, 'voiceCall')}>
-                  <Phone size={19} />
-                </button>
-                <button className="icon-btn" onClick={() => initiateCall('video')} title={t(lang, 'videoCall')}>
-                  <Video size={19} />
-                </button>
-              </>
-            )}
-            <button
-              className={`icon-btn ${rightDrawer === 'search' ? 'accent' : ''}`}
-              onClick={() => setRightDrawer(rightDrawer === 'search' ? 'none' : 'search')}
-              title={t(lang, 'searchInChat')}
-            >
-              <Search size={19} />
-            </button>
-            <button
-              className={`icon-btn chat-info-btn ${rightDrawer === 'info' ? 'accent' : ''}`}
+            <div
+              className="chat-header-profile"
               onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}
-              title={t(lang, 'info')}
             >
-              <Info size={19} />
-            </button>
+              <Avatar
+                name={displayName}
+                url={chat.avatarUrl}
+                color={chat.avatarColor}
+                size={38}
+                isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
+                type={chat.type}
+                deleted={Boolean(chat.isDeletedAccount)}
+              />
+
+              <div className="chat-header-meta">
+                <div className="chat-header-title" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</span>
+                  {chat.peer?.isAdmin && !chat.isDeletedAccount && <AdminStar size={15} />}
+                </div>
+                <div className="chat-header-subtitle">{renderSubtitle()}</div>
+              </div>
+            </div>
+
+            <div className="chat-header-actions">
+              {chat.type === 'private' && chat.peer && !chat.isDeletedAccount && !chat.blockedByMe && (
+                <>
+                  <button className="icon-btn" onClick={() => initiateCall('voice')} title={t(lang, 'voiceCall')}>
+                    <Phone size={19} />
+                  </button>
+                  <button className="icon-btn" onClick={() => initiateCall('video')} title={t(lang, 'videoCall')}>
+                    <Video size={19} />
+                  </button>
+                </>
+              )}
+              <button
+                className={`icon-btn ${rightDrawer === 'search' ? 'accent' : ''}`}
+                onClick={() => setRightDrawer(rightDrawer === 'search' ? 'none' : 'search')}
+                title={t(lang, 'searchInChat')}
+              >
+                <Search size={19} />
+              </button>
+              <button
+                className={`icon-btn chat-info-btn ${rightDrawer === 'info' ? 'accent' : ''}`}
+                onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}
+                title={t(lang, 'info')}
+              >
+                <Info size={19} />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </header>
 
       {/* Pinned Message Banner */}

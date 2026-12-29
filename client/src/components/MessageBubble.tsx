@@ -2,11 +2,12 @@ import React, { useRef, useState } from 'react';
 import {
   Check,
   CheckCheck,
+  CheckCircle2,
   Copy,
   Download,
   Edit3,
   Eye,
-  FileText,
+  Flame,
   Forward,
   MapPin,
   Phone,
@@ -22,6 +23,7 @@ import { t } from '../i18n/translations';
 import { formatDuration, formatFileSize, formatTime } from '../lib/format';
 import { QUICK_REACTIONS } from '../lib/stickers';
 import { Avatar } from './Avatar';
+import { AdminStar } from './AdminStar';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoNotePlayer } from './VideoNotePlayer';
 import { FileCard, MediaCard, saveMediaSafely } from './MediaCard';
@@ -97,35 +99,54 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const {
     user,
     lang,
+    selectedMessageIds,
+    toggleSelectMessage,
     setReplyTo,
     setEditingMessage,
     setForwardMessage,
     setLightboxUrl,
+    setViewOnceMedia,
     showToast,
   } = useStore();
 
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const [swipeX, setSwipeX] = useState(0);
+  const [openingViewOnce, setOpeningViewOnce] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number; time: number; swiping: boolean } | null>(null);
+
+  const selectionMode = selectedMessageIds.length > 0;
+  const isSelected = selectedMessageIds.includes(message.id);
 
   const isInteractiveTarget = (target: EventTarget | null): boolean => {
     const el = target as HTMLElement | null;
     if (!el || !el.closest) return false;
     return Boolean(
-      el.closest('button, a, img, video, audio, input, .video-note-wrap, .voice-wave, .msg-reply-box, .msg-spoiler, .reaction-pill, .tg-media-placeholder, .tg-file-card')
+      el.closest('button, a, img, video, audio, input, .video-note-wrap, .voice-wave, .msg-reply-box, .msg-spoiler, .reaction-pill, .tg-media-placeholder, .tg-file-card, .tg-view-once-card')
     );
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
     const touch = e.touches[0];
     if (!touch) return;
-    touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now(), swiping: false };
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
     const start = touchStartRef.current;
     const touch = e.touches[0];
     if (!start || !touch) return;
-    if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) {
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+
+    // Detect horizontal Swipe-to-Reply gesture (without fighting vertical scroll)
+    if (!selectionMode && !start.swiping && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      start.swiping = true;
+    }
+
+    if (start.swiping) {
+      const clamped = Math.max(-64, Math.min(64, dx * 0.65));
+      setSwipeX(clamped);
+    } else if (Math.hypot(dx, dy) > 10) {
       touchStartRef.current = null;
     }
   };
@@ -133,10 +154,51 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const handleTouchEnd = (e: React.TouchEvent) => {
     const start = touchStartRef.current;
     touchStartRef.current = null;
+    const currentSwipe = swipeX;
+    setSwipeX(0);
+
     if (!start) return;
+
+    if (start.swiping) {
+      if (Math.abs(currentSwipe) >= 42) {
+        navigator.vibrate?.(15);
+        setReplyTo(message);
+      }
+      return;
+    }
+
+    if (selectionMode) {
+      toggleSelectMessage(message.id);
+      return;
+    }
+
     if (Date.now() - start.time > 600) return;
     if (isInteractiveTarget(e.target)) return;
     setMenuPos({ x: start.x, y: start.y });
+  };
+
+  const handleOpenViewOnce = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (message.metadata?.viewedOnce || openingViewOnce) return;
+    if (message.senderId === user?.id) {
+      showToast(t(lang, 'viewOnceSentHint'));
+      return;
+    }
+    setOpeningViewOnce(true);
+    try {
+      const res = await api.post<{ mediaUrl: string }>(`/api/messages/${message.id}/consume-view-once`);
+      if (res.mediaUrl) {
+        setViewOnceMedia({
+          url: res.mediaUrl,
+          type: message.type === 'video' ? 'video' : 'image',
+          caption: message.content || '',
+        });
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Expired');
+    } finally {
+      setOpeningViewOnce(false);
+    }
   };
 
   if (message.type === 'system') {
@@ -255,12 +317,33 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     <>
       <div
         id={`msg-${message.id}`}
-        className={`msg-row ${isMine ? 'out' : 'in'} ${highlighted ? 'highlight' : ''}`}
+        className={`msg-row ${isMine ? 'out' : 'in'} ${highlighted ? 'highlight' : ''} ${isSelected ? 'selected' : ''}`}
+        onClick={() => {
+          if (selectionMode) toggleSelectMessage(message.id);
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
-          setMenuPos({ x: e.clientX, y: e.clientY });
+          if (!selectionMode) setMenuPos({ x: e.clientX, y: e.clientY });
         }}
       >
+        {selectionMode && (
+          <div className={`msg-select-check ${isSelected ? 'checked' : ''}`}>
+            {isSelected && <Check size={14} color="#fff" strokeWidth={3} />}
+          </div>
+        )}
+
+        {Math.abs(swipeX) > 14 && (
+          <div
+            className="swipe-reply-indicator"
+            style={{
+              opacity: Math.min(1, Math.abs(swipeX) / 42),
+              transform: `scale(${Math.min(1.1, Math.abs(swipeX) / 42)})`,
+            }}
+          >
+            <Reply size={18} color="#fff" />
+          </div>
+        )}
+
         {!isMine && chat.type === 'group' && message.sender && (
           <Avatar
             name={message.sender.displayName}
@@ -270,7 +353,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           />
         )}
 
-        {isMine && (
+        {isMine && !selectionMode && (
           <div className="msg-hover-bar">
             {QUICK_REACTIONS.slice(0, 4).map((em) => (
               <button key={em} onClick={() => handleReact(em)} style={{ padding: '2px 4px', fontSize: 15 }}>
@@ -285,13 +368,19 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
         <div
           className={`msg-bubble ${isTransparent ? 'transparent-bubble' : ''}`}
+          style={
+            swipeX !== 0
+              ? { transform: `translateX(${swipeX}px)`, transition: 'none' }
+              : { transition: 'transform 0.2s ease, box-shadow 0.25s' }
+          }
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
         >
           {!isMine && chat.type === 'group' && message.sender && !isTransparent && (
-            <div className="msg-sender-name" style={{ color: message.sender.avatarColor }}>
-              {message.sender.displayName}
+            <div className="msg-sender-name" style={{ color: message.sender.avatarColor, display: 'flex', alignItems: 'center', gap: 5 }}>
+              <span>{message.sender.displayName}</span>
+              {message.sender.isAdmin && <AdminStar size={14} />}
             </div>
           )}
 
@@ -322,7 +411,37 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           )}
 
           {/* Media & Body by Type */}
-          {message.type === 'image' && message.mediaUrl && (
+          {(message.type === 'image' || message.type === 'video') && message.metadata?.viewOnce ? (
+            <div
+              className={`tg-view-once-card ${message.metadata?.viewedOnce ? 'viewed' : ''}`}
+              onClick={handleOpenViewOnce}
+              role="button"
+              tabIndex={0}
+            >
+              <div className="tg-view-once-icon">
+                <Flame size={20} color={message.metadata?.viewedOnce ? 'var(--text-muted)' : '#ff9500'} />
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                  {message.type === 'video' ? t(lang, 'viewOnceVideo') : t(lang, 'viewOncePhoto')}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 1 }}>
+                  {message.metadata?.viewedOnce
+                    ? t(lang, 'viewOnceViewed')
+                    : openingViewOnce
+                      ? '...'
+                      : isMine
+                        ? t(lang, 'viewOnceSentHint')
+                        : message.mediaSize > 0
+                          ? formatFileSize(message.mediaSize)
+                          : t(lang, 'viewOnce')}
+                </div>
+              </div>
+              {!message.metadata?.viewedOnce && (
+                <span className="tg-view-once-badge">1</span>
+              )}
+            </div>
+          ) : message.type === 'image' && message.mediaUrl ? (
             <div style={{ marginBottom: message.content ? 6 : 0 }}>
               <MediaCard
                 messageId={message.id}
@@ -334,9 +453,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 onOpenLightbox={(url) => setLightboxUrl(url)}
               />
             </div>
-          )}
-
-          {message.type === 'video' && message.mediaUrl && (
+          ) : message.type === 'video' && message.mediaUrl ? (
             <div style={{ marginBottom: message.content ? 6 : 0 }}>
               <MediaCard
                 messageId={message.id}
@@ -347,7 +464,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 isMine={isMine}
               />
             </div>
-          )}
+          ) : null}
 
           {message.type === 'voice' && message.mediaUrl && (
             <VoicePlayer
@@ -558,7 +675,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           )}
         </div>
 
-        {!isMine && (
+        {!isMine && !selectionMode && (
           <div className="msg-hover-bar">
             {QUICK_REACTIONS.slice(0, 4).map((em) => (
               <button key={em} onClick={() => handleReact(em)} style={{ padding: '2px 4px', fontSize: 15 }}>
@@ -608,13 +725,23 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               <Reply size={16} />
               {t(lang, 'reply')}
             </button>
+            <button
+              className="popover-item"
+              onClick={() => {
+                setMenuPos(null);
+                toggleSelectMessage(message.id);
+              }}
+            >
+              <CheckCircle2 size={16} />
+              {t(lang, 'select')}
+            </button>
             {message.content && (
               <button className="popover-item" onClick={handleCopy}>
                 <Copy size={16} />
                 {t(lang, 'copy')}
               </button>
             )}
-            {message.mediaUrl && (
+            {message.mediaUrl && !message.metadata?.viewOnce && (
               <button
                 type="button"
                 className="popover-item"
@@ -627,16 +754,18 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 {lang === 'fa' ? 'ذخیره در دستگاه' : 'Save to device'}
               </button>
             )}
-            <button
-              className="popover-item"
-              onClick={() => {
-                setMenuPos(null);
-                setForwardMessage(message);
-              }}
-            >
-              <Forward size={16} />
-              {t(lang, 'forward')}
-            </button>
+            {!message.metadata?.viewOnce && (
+              <button
+                className="popover-item"
+                onClick={() => {
+                  setMenuPos(null);
+                  setForwardMessage(message);
+                }}
+              >
+                <Forward size={16} />
+                {t(lang, 'forward')}
+              </button>
+            )}
             <button className="popover-item" onClick={handlePin}>
               <Pin size={16} />
               {message.isPinned ? t(lang, 'unpin') : t(lang, 'pin')}

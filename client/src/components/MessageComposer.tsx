@@ -3,10 +3,12 @@ import {
   BarChart3,
   Camera,
   FileText,
+  Flame,
   Image as ImageIcon,
   MapPin,
   Mic,
   Paperclip,
+  Plus,
   Send,
   Smile,
   Trash2,
@@ -19,8 +21,14 @@ import { api } from '../lib/api';
 import { getSocket } from '../lib/socket';
 import { sounds } from '../lib/sounds';
 import { BUILTIN_STICKERS, EMOJI_CATEGORIES, StickerItem } from '../lib/stickers';
-import { formatDuration } from '../lib/format';
+import { formatDuration, formatFileSize } from '../lib/format';
 import { VideoNoteRecorder } from './VideoNoteRecorder';
+
+interface PendingMediaItem {
+  file: File;
+  previewUrl: string;
+  kind: 'image' | 'video' | 'audio' | 'file';
+}
 
 interface MessageComposerProps {
   chat: Chat;
@@ -31,13 +39,15 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     lang,
     replyToMessage,
     editingMessage,
+    draftsByChat,
+    setDraft,
     setReplyTo,
     setEditingMessage,
     setActiveModal,
     showToast,
   } = useStore();
 
-  const [text, setText] = useState('');
+  const [text, setText] = useState(draftsByChat[chat.id] || '');
   const [recordMode, setRecordMode] = useState<'voice' | 'video'>('voice');
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [pickerTab, setPickerTab] = useState<'emoji' | 'stickers'>('emoji');
@@ -45,6 +55,12 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [showVideoNoteModal, setShowVideoNoteModal] = useState(false);
   const [uploading, setUploading] = useState(false);
+
+  // Media Preview Modal state (multi-file + caption + View-Once toggle)
+  const [pendingMedia, setPendingMedia] = useState<PendingMediaItem[]>([]);
+  const [mediaCaption, setMediaCaption] = useState('');
+  const [viewOnce, setViewOnce] = useState(false);
+  const [uploadProgressText, setUploadProgressText] = useState('');
 
   // Voice recording state
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
@@ -76,7 +92,18 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   }, [editingMessage]);
 
   useEffect(() => {
-    setText('');
+    if (replyToMessage) {
+      textareaRef.current?.focus();
+    }
+  }, [replyToMessage]);
+
+  // Restore saved draft for this chat whenever switching chats
+  useEffect(() => {
+    const saved = useStore.getState().draftsByChat[chat.id] || '';
+    setText(saved);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+    }
     setShowEmojiPicker(false);
     setShowAttachMenu(false);
   }, [chat.id]);
@@ -108,6 +135,9 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
 
   const handleTextChange = (val: string) => {
     setText(val);
+    if (!editingMessage) {
+      setDraft(chat.id, val);
+    }
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
       textareaRef.current.style.height = `${Math.min(140, textareaRef.current.scrollHeight)}px`;
@@ -146,6 +176,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     }
 
     setText('');
+    setDraft(chat.id, '');
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
     emitActivity('idle');
     sounds.playSendClick();
@@ -162,34 +193,87 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     }
   };
 
-  const handleFileUpload = async (file: File, forceFile = false) => {
-    setUploading(true);
+  const detectKind = (file: File, forceFile = false): PendingMediaItem['kind'] => {
+    if (forceFile) return 'file';
+    const lower = (file.name || '').toLowerCase();
+    if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|heic|heif)$/.test(lower)) return 'image';
+    if (file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/.test(lower)) return 'video';
+    if (file.type.startsWith('audio/') || /\.(mp3|m4a|ogg|wav|aac)$/.test(lower)) return 'audio';
+    return 'file';
+  };
+
+  const openMediaPreview = (files: FileList | File[], forceFile = false) => {
     setShowAttachMenu(false);
-    try {
-      const uploaded = await api.upload(file, file.name);
-      let type: string = 'file';
-      if (!forceFile) {
-        const lower = (file.name || '').toLowerCase();
-        if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|heic|heif)$/.test(lower)) type = 'image';
-        else if (file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/.test(lower)) type = 'video';
-        else if (file.type.startsWith('audio/') || /\.(mp3|m4a|ogg|wav|aac)$/.test(lower)) type = 'audio';
+    const list = Array.from(files || []).slice(0, 10);
+    if (list.length === 0) return;
+    const items: PendingMediaItem[] = list.map((file) => {
+      const kind = detectKind(file, forceFile);
+      const previewUrl = kind === 'image' || kind === 'video' ? URL.createObjectURL(file) : '';
+      return { file, previewUrl, kind };
+    });
+    setPendingMedia((prev) => [...prev, ...items].slice(0, 10));
+    if (!mediaCaption && text.trim()) {
+      setMediaCaption(text.trim());
+    }
+  };
+
+  const closeMediaPreview = () => {
+    pendingMedia.forEach((it) => {
+      if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
+    });
+    setPendingMedia([]);
+    setMediaCaption('');
+    setViewOnce(false);
+    setUploadProgressText('');
+  };
+
+  const removePendingItem = (idx: number) => {
+    setPendingMedia((prev) => {
+      const item = prev[idx];
+      if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      const next = prev.filter((_, i) => i !== idx);
+      if (next.length === 0) {
+        setMediaCaption('');
+        setViewOnce(false);
       }
-      await api.post(`/api/chats/${chat.id}/messages`, {
-        type,
-        content: text.trim(),
-        mediaUrl: uploaded.url,
-        mediaName: uploaded.name,
-        mediaSize: uploaded.size,
-        mediaMime: uploaded.mime,
-        replyToId: replyToMessage?.id || '',
-      });
+      return next;
+    });
+  };
+
+  const sendPendingMedia = async () => {
+    if (pendingMedia.length === 0) return;
+    setUploading(true);
+    try {
+      const total = pendingMedia.length;
+      for (let i = 0; i < total; i++) {
+        const item = pendingMedia[i];
+        setUploadProgressText(
+          lang === 'fa' ? `در حال ارسال ${i + 1} از ${total}...` : `Sending ${i + 1} of ${total}...`
+        );
+        const uploaded = await api.upload(item.file, item.file.name);
+        const isLast = i === total - 1;
+        const canBeViewOnce = viewOnce && (item.kind === 'image' || item.kind === 'video');
+        await api.post(`/api/chats/${chat.id}/messages`, {
+          type: item.kind,
+          content: isLast ? mediaCaption.trim() : '',
+          mediaUrl: uploaded.url,
+          mediaName: uploaded.name,
+          mediaSize: uploaded.size,
+          mediaMime: uploaded.mime,
+          metadata: canBeViewOnce ? { viewOnce: true } : {},
+          replyToId: i === 0 ? replyToMessage?.id || '' : '',
+        });
+      }
       setText('');
+      setDraft(chat.id, '');
       setReplyTo(null);
       sounds.playSendClick();
+      closeMediaPreview();
     } catch (e: any) {
       showToast(e.message || 'Upload failed');
     } finally {
       setUploading(false);
+      setUploadProgressText('');
     }
   };
 
@@ -663,25 +747,25 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
           </div>
         )}
 
-        {/* Hidden File Inputs */}
+        {/* Hidden File Inputs (multi-select enabled!) */}
         <input
           ref={mediaInputRef}
           type="file"
           accept="image/*,video/*"
+          multiple
           hidden
           onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) handleFileUpload(f, false);
+            if (e.target.files?.length) openMediaPreview(e.target.files, false);
             e.target.value = '';
           }}
         />
         <input
           ref={fileInputRef}
           type="file"
+          multiple
           hidden
           onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) handleFileUpload(f, true);
+            if (e.target.files?.length) openMediaPreview(e.target.files, true);
             e.target.value = '';
           }}
         />
@@ -831,6 +915,198 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
             setShowVideoNoteModal(false);
           }}
         />
+      )}
+
+      {/* Telegram-style Media Preview Modal (Multi-file + Caption + View-Once toggle) */}
+      {pendingMedia.length > 0 && (
+        <div className="modal-backdrop" onClick={() => !uploading && closeMediaPreview()}>
+          <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>
+                {t(lang, 'sendMedia')} ({pendingMedia.length})
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={uploading || pendingMedia.length >= 10}
+                  onClick={() => mediaInputRef.current?.click()}
+                  title={lang === 'fa' ? 'افزودن فایل بیشتر' : 'Add more'}
+                >
+                  <Plus size={19} />
+                </button>
+                <button type="button" className="icon-btn" disabled={uploading} onClick={closeMediaPreview}>
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+
+            <div className="modal-body" style={{ gap: 12 }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: pendingMedia.length === 1 ? '1fr' : 'repeat(2, 1fr)',
+                  gap: 8,
+                  maxHeight: 320,
+                  overflowY: 'auto',
+                }}
+              >
+                {pendingMedia.map((item, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      position: 'relative',
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-subtle)',
+                      minHeight: pendingMedia.length === 1 ? 190 : 120,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {item.kind === 'image' && item.previewUrl ? (
+                      <img
+                        src={item.previewUrl}
+                        alt={item.file.name}
+                        style={{
+                          width: '100%',
+                          maxHeight: pendingMedia.length === 1 ? 280 : 150,
+                          objectFit: 'cover',
+                          display: 'block',
+                        }}
+                      />
+                    ) : item.kind === 'video' && item.previewUrl ? (
+                      <video
+                        src={item.previewUrl}
+                        controls={pendingMedia.length === 1}
+                        muted
+                        playsInline
+                        style={{
+                          width: '100%',
+                          maxHeight: pendingMedia.length === 1 ? 260 : 150,
+                          objectFit: 'cover',
+                          display: 'block',
+                          background: '#000',
+                        }}
+                      />
+                    ) : (
+                      <div style={{ padding: 14, textAlign: 'center', fontSize: 12.5 }}>
+                        <FileText size={28} color="var(--accent-bright)" style={{ marginBottom: 6 }} />
+                        <div style={{ fontWeight: 600, wordBreak: 'break-all' }}>{item.file.name}</div>
+                      </div>
+                    )}
+
+                    <span
+                      dir="ltr"
+                      style={{
+                        position: 'absolute',
+                        bottom: 6,
+                        left: 6,
+                        background: 'rgba(0,0,0,0.65)',
+                        color: '#fff',
+                        fontSize: 11,
+                        padding: '2px 7px',
+                        borderRadius: 8,
+                      }}
+                    >
+                      {formatFileSize(item.file.size)}
+                    </span>
+
+                    {!uploading && (
+                      <button
+                        type="button"
+                        onClick={() => removePendingItem(idx)}
+                        style={{
+                          position: 'absolute',
+                          top: 6,
+                          right: 6,
+                          width: 26,
+                          height: 26,
+                          borderRadius: '50%',
+                          background: 'rgba(0,0,0,0.68)',
+                          color: '#fff',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <X size={15} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* View-Once toggle (for photos/videos) */}
+              {pendingMedia.some((i) => i.kind === 'image' || i.kind === 'video') && (
+                <button
+                  type="button"
+                  onClick={() => setViewOnce((v) => !v)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '9px 12px',
+                    borderRadius: 11,
+                    background: viewOnce ? 'rgba(255, 149, 0, 0.16)' : 'var(--bg-surface)',
+                    border: viewOnce ? '1.5px solid #ff9500' : '1px solid var(--border-subtle)',
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                    color: viewOnce ? '#ffb143' : 'var(--text-primary)',
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Flame size={17} color={viewOnce ? '#ff9500' : 'var(--text-secondary)'} />
+                    {t(lang, 'viewOnce')}
+                  </span>
+                  <span
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: '50%',
+                      border: `2px solid ${viewOnce ? '#ff9500' : 'var(--text-secondary)'}`,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: 12,
+                      fontWeight: 700,
+                    }}
+                  >
+                    1
+                  </span>
+                </button>
+              )}
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  className="field-input"
+                  placeholder={t(lang, 'addCaption')}
+                  value={mediaCaption}
+                  onChange={(e) => setMediaCaption(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !uploading) {
+                      e.preventDefault();
+                      sendPendingMedia();
+                    }
+                  }}
+                  disabled={uploading}
+                />
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ height: 42, padding: '0 18px', flexShrink: 0 }}
+                  disabled={uploading}
+                  onClick={sendPendingMedia}
+                >
+                  <Send size={17} />
+                  {uploading ? uploadProgressText || '...' : t(lang, 'send')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Chat } from '../types';
 import { Avatar } from './Avatar';
+import { AdminStar } from './AdminStar';
 import { formatChatDate } from '../lib/format';
 import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
@@ -27,7 +28,7 @@ interface ChatListItemProps {
 }
 
 export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSelect }) => {
-  const { user, lang, activitiesByChat, upsertChat, removeChat, showToast } = useStore();
+  const { user, lang, activitiesByChat, draftsByChat, upsertChat, removeChat, showToast } = useStore();
   const [menuPos, setMenuPos] = useState<{ x: number; y: number; mobile?: boolean } | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteForEveryone, setDeleteForEveryone] = useState(false);
@@ -47,6 +48,16 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
   const isUnread = chat.unreadCount > 0 || chat.unreadMark;
 
   const renderPreview = () => {
+    const draftText = (draftsByChat[chat.id] || '').trim();
+    if (!active && draftText) {
+      return (
+        <>
+          <span style={{ color: '#ff5252', fontWeight: 600 }}>{t(lang, 'draft')}: </span>
+          <span>{draftText}</span>
+        </>
+      );
+    }
+
     if (activities.length > 0) {
       const a = activities[0];
       const text =
@@ -69,6 +80,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
     let body = (m.content || '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/~~(.*?)~~/g, '$1').replace(/\|\|(.*?)\|\|/g, '•••');
     if (m.type === 'voice') body = `🎙️ ${t(lang, 'voiceMessage')}`;
     else if (m.type === 'video_note') body = `⭕ ${t(lang, 'videoMessage')}`;
+    else if (m.metadata?.viewOnce) body = `🔥 ${m.type === 'video' ? t(lang, 'viewOnceVideo') : t(lang, 'viewOncePhoto')}`;
     else if (m.type === 'image') body = `🖼️ ${m.content || t(lang, 'photo')}`;
     else if (m.type === 'video') body = `🎬 ${m.content || t(lang, 'video')}`;
     else if (m.type === 'file') body = `📎 ${m.mediaName || t(lang, 'file')}`;
@@ -212,6 +224,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
               {chat.type === 'group' && <Users size={14} style={{ opacity: 0.75, flexShrink: 0 }} />}
               {chat.type === 'channel' && <Megaphone size={14} style={{ opacity: 0.75, flexShrink: 0 }} />}
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</span>
+              {chat.peer?.isAdmin && !chat.isDeletedAccount && <AdminStar size={14} />}
               {chat.muted && <VolumeX size={13} className="chat-muted-icon" style={{ color: 'var(--text-muted)', flexShrink: 0 }} />}
             </div>
 
@@ -266,8 +279,9 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
                 deleted={Boolean(chat.isDeletedAccount)}
               />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 15.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {displayName}
+                <div style={{ fontWeight: 700, fontSize: 15.5, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</span>
+                  {chat.peer?.isAdmin && !chat.isDeletedAccount && <AdminStar size={15} />}
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>
                   {chat.username ? `@${chat.username}` : renderPreview()}

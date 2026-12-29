@@ -33,7 +33,11 @@ interface PeloroStore {
   replyToMessage: Message | null;
   editingMessage: Message | null;
   forwardMessage: Message | null;
+  forwardMessageIds: string[];
+  selectedMessageIds: string[];
+  draftsByChat: Record<string, string>;
   lightboxUrl: string | null;
+  viewOnceMedia: { url: string; type: 'image' | 'video'; caption?: string } | null;
   rightDrawer: 'none' | 'info' | 'search';
   activeModal:
     | 'none'
@@ -80,7 +84,12 @@ interface PeloroStore {
   setReplyTo: (msg: Message | null) => void;
   setEditingMessage: (msg: Message | null) => void;
   setForwardMessage: (msg: Message | null) => void;
+  setForwardMessageIds: (ids: string[]) => void;
+  toggleSelectMessage: (id: string) => void;
+  clearSelectedMessages: () => void;
+  setDraft: (chatId: string, text: string) => void;
   setLightboxUrl: (url: string | null) => void;
+  setViewOnceMedia: (media: { url: string; type: 'image' | 'video'; caption?: string } | null) => void;
   setRightDrawer: (mode: 'none' | 'info' | 'search') => void;
   setActiveModal: (modal: PeloroStore['activeModal']) => void;
   setShowPermissionsModal: (show: boolean) => void;
@@ -107,6 +116,13 @@ const savedNotif = localStorage.getItem('peloro_notifications') !== 'false';
 const savedPreview = localStorage.getItem('peloro_notif_preview') !== 'false';
 const savedAutoPhoto = localStorage.getItem('peloro_auto_dl_photo') === 'true';
 const savedAutoVideo = localStorage.getItem('peloro_auto_dl_video') === 'true';
+const savedDrafts: Record<string, string> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem('peloro_drafts_v1') || '{}') || {};
+  } catch {
+    return {};
+  }
+})();
 sounds.enabled = savedSound;
 
 function sortChats(chats: Chat[]): Chat[] {
@@ -141,7 +157,11 @@ export const useStore = create<PeloroStore>((set, get) => ({
   replyToMessage: null,
   editingMessage: null,
   forwardMessage: null,
+  forwardMessageIds: [],
+  selectedMessageIds: [],
+  draftsByChat: savedDrafts,
   lightboxUrl: null,
+  viewOnceMedia: null,
   rightDrawer: 'none',
   activeModal: 'none',
   showPermissionsModal: false,
@@ -233,6 +253,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
       activeChatId: chatId,
       replyToMessage: null,
       editingMessage: null,
+      selectedMessageIds: [],
       mobileView: chatId ? 'chat' : 'list',
       rightDrawer: 'none',
     });
@@ -468,8 +489,29 @@ export const useStore = create<PeloroStore>((set, get) => ({
 
   setReplyTo: (msg) => set({ replyToMessage: msg, editingMessage: null }),
   setEditingMessage: (msg) => set({ editingMessage: msg, replyToMessage: null }),
-  setForwardMessage: (msg) => set({ forwardMessage: msg }),
+  setForwardMessage: (msg) => set({ forwardMessage: msg, forwardMessageIds: msg ? [msg.id] : [] }),
+  setForwardMessageIds: (ids) => set({ forwardMessageIds: ids, forwardMessage: null }),
+  toggleSelectMessage: (id) =>
+    set((s) => ({
+      selectedMessageIds: s.selectedMessageIds.includes(id)
+        ? s.selectedMessageIds.filter((x) => x !== id)
+        : [...s.selectedMessageIds, id],
+    })),
+  clearSelectedMessages: () => set({ selectedMessageIds: [] }),
+  setDraft: (chatId, text) =>
+    set((s) => {
+      const next = { ...s.draftsByChat };
+      if (text) next[chatId] = text;
+      else delete next[chatId];
+      try {
+        localStorage.setItem('peloro_drafts_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return { draftsByChat: next };
+    }),
   setLightboxUrl: (url) => set({ lightboxUrl: url }),
+  setViewOnceMedia: (viewOnceMedia) => set({ viewOnceMedia }),
   setRightDrawer: (mode) => set({ rightDrawer: mode }),
   setActiveModal: (modal) => set({ activeModal: modal }),
   setShowPermissionsModal: (showPermissionsModal) => set({ showPermissionsModal }),

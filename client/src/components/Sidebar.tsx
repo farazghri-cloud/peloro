@@ -20,6 +20,7 @@ import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
 import { FolderTab, User } from '../types';
 import { Avatar } from './Avatar';
+import { AdminStar } from './AdminStar';
 import { ChatListItem } from './ChatListItem';
 import { api } from '../lib/api';
 
@@ -195,7 +196,10 @@ export const Sidebar: React.FC = () => {
               <div key={u.id} className="chat-item" onClick={() => startPrivateChat(u.id)}>
                 <Avatar name={u.displayName} url={u.avatarUrl} color={u.avatarColor} size={44} isOnline={u.isOnline} />
                 <div className="chat-info">
-                  <div className="chat-title">{u.displayName}</div>
+                  <div className="chat-title">
+                    <span>{u.displayName}</span>
+                    {u.isAdmin && <AdminStar size={14} />}
+                  </div>
                   <div className="chat-sub">@{u.username}</div>
                 </div>
               </div>
@@ -345,11 +349,7 @@ export const Sidebar: React.FC = () => {
               </div>
               <div style={{ fontWeight: 700, fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span>{user?.displayName}</span>
-                {user?.isAdmin && (
-                  <span style={{ fontSize: 10.5, background: 'rgba(255,255,255,0.2)', padding: '1px 6px', borderRadius: 6 }}>
-                    ADMIN
-                  </span>
-                )}
+                {user?.isAdmin && <AdminStar size={16} />}
               </div>
               <div style={{ fontSize: 13, opacity: 0.8 }}>@{user?.username}</div>
             </div>

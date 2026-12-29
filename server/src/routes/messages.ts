@@ -408,6 +408,174 @@ router.post('/messages/:messageId/forward', (req: AuthRequest, res: Response) =>
   res.json({ messages: created });
 });
 
+router.post('/messages/batch-forward', (req: AuthRequest, res: Response) => {
+  const messageIds: string[] = Array.isArray(req.body.messageIds) ? req.body.messageIds : [];
+  const targetChatIds: string[] = Array.isArray(req.body.targetChatIds) ? req.body.targetChatIds : [];
+  if (messageIds.length === 0 || targetChatIds.length === 0) {
+    res.status(400).json({ error: 'messageIds and targetChatIds are required' });
+    return;
+  }
+
+  let count = 0;
+  for (const messageId of messageIds.slice(0, 50)) {
+    const orig = queryOne<any>('SELECT * FROM messages WHERE id = ?', messageId);
+    if (!orig || orig.is_deleted) continue;
+    const origMeta = (() => { try { return JSON.parse(orig.metadata || '{}'); } catch { return {}; } })();
+    if (origMeta.viewOnce) continue; // View-once media cannot be forwarded like Telegram!
+
+    const origSender = orig.sender_id
+      ? queryOne<{ display_name: string }>('SELECT display_name FROM users WHERE id = ?', orig.sender_id)
+      : null;
+    const forwardName = orig.forward_sender_name || origSender?.display_name || 'Peloro';
+    const now = Date.now();
+
+    for (const targetChatId of targetChatIds) {
+      const member = queryOne<{ role: string }>(
+        'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+        targetChatId,
+        req.userId
+      );
+      if (!member) continue;
+      const targetChat = queryOne<any>('SELECT * FROM chats WHERE id = ?', targetChatId);
+      if (!targetChat) continue;
+      if (targetChat.type === 'channel' && member.role !== 'owner' && member.role !== 'admin') continue;
+
+      const newId = uuidv4();
+      runQuery(
+        `INSERT INTO messages (
+           id, chat_id, sender_id, type, content, media_url, media_name, media_size,
+           media_mime, media_duration, media_waveform, metadata,
+           forward_from_id, forward_sender_name, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        newId,
+        targetChatId,
+        req.userId,
+        orig.type,
+        orig.content,
+        orig.media_url,
+        orig.media_name,
+        orig.media_size,
+        orig.media_mime,
+        orig.media_duration,
+        orig.media_waveform,
+        orig.metadata,
+        orig.id,
+        forwardName,
+        now,
+        now
+      );
+
+      runQuery('UPDATE chats SET updated_at = ? WHERE id = ?', now, targetChatId);
+      runQuery('UPDATE chat_members SET hidden = 0 WHERE chat_id = ?', targetChatId);
+      const row = queryOne('SELECT * FROM messages WHERE id = ?', newId);
+      const fmt = formatMessage(row, req.userId);
+      const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', targetChatId);
+      for (const m of members) {
+        emitToUser(m.user_id, 'message:new', formatMessage(row, m.user_id));
+      }
+      sendMessagePushNotifications(targetChatId, req.userId, fmt);
+      count++;
+    }
+  }
+
+  res.json({ ok: true, count });
+});
+
+router.post('/messages/batch-delete', (req: AuthRequest, res: Response) => {
+  const messageIds: string[] = Array.isArray(req.body.messageIds) ? req.body.messageIds : [];
+  const forEveryone = Boolean(req.body.forEveryone);
+  let deleted = 0;
+
+  for (const messageId of messageIds.slice(0, 100)) {
+    const msg = queryOne<any>('SELECT * FROM messages WHERE id = ?', messageId);
+    if (!msg) continue;
+    const membership = queryOne<{ role: string }>(
+      'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+      msg.chat_id,
+      req.userId
+    );
+    if (!membership) continue;
+
+    if (forEveryone && (msg.sender_id === req.userId || membership.role === 'owner' || membership.role === 'admin')) {
+      runQuery('UPDATE messages SET is_deleted = 1, is_pinned = 0, updated_at = ? WHERE id = ?', Date.now(), messageId);
+      emitToChat(msg.chat_id, 'message:deleted', { chatId: msg.chat_id, messageId, forEveryone: true });
+    } else {
+      let deletedFor: string[] = [];
+      try {
+        deletedFor = JSON.parse(msg.deleted_for_users || '[]');
+      } catch {
+        deletedFor = [];
+      }
+      if (!deletedFor.includes(req.userId!)) {
+        deletedFor.push(req.userId!);
+        runQuery('UPDATE messages SET deleted_for_users = ? WHERE id = ?', JSON.stringify(deletedFor), messageId);
+      }
+      emitToUser(req.userId!, 'message:deleted', { chatId: msg.chat_id, messageId, forEveryone: false });
+    }
+    deleted++;
+  }
+
+  res.json({ ok: true, deleted });
+});
+
+router.post('/messages/:messageId/consume-view-once', (req: AuthRequest, res: Response) => {
+  const messageId = String(req.params.messageId);
+  const msg = queryOne<any>('SELECT * FROM messages WHERE id = ?', messageId);
+  if (!msg || msg.is_deleted) {
+    res.status(404).json({ error: 'Message not found' });
+    return;
+  }
+
+  const membership = queryOne(
+    'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+    msg.chat_id,
+    req.userId
+  );
+  if (!membership) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  let meta: Record<string, any> = {};
+  try {
+    meta = JSON.parse(msg.metadata || '{}');
+  } catch {
+    meta = {};
+  }
+
+  if (!meta.viewOnce) {
+    res.status(400).json({ error: 'Not a view-once message' });
+    return;
+  }
+
+  if (meta.viewedOnce) {
+    res.status(410).json({ error: 'Media already viewed and expired' });
+    return;
+  }
+
+  const mediaUrl = msg.media_url;
+
+  // Mark as permanently viewed & erase URL from DB so it cannot be reopened again
+  meta.viewedOnce = true;
+  meta.viewedAt = Date.now();
+  runQuery(
+    'UPDATE messages SET metadata = ?, media_url = ?, updated_at = ? WHERE id = ?',
+    JSON.stringify(meta),
+    '',
+    Date.now(),
+    messageId
+  );
+
+  const updated = queryOne('SELECT * FROM messages WHERE id = ?', messageId);
+  const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', msg.chat_id);
+  for (const m of members) {
+    emitToUser(m.user_id, 'message:updated', formatMessage(updated, m.user_id));
+  }
+
+  // Return mediaUrl once to the viewer so the open viewer modal can display it for this single viewing
+  res.json({ ok: true, mediaUrl, message: formatMessage(updated, req.userId) });
+});
+
 router.post('/polls/:pollId/vote', (req: AuthRequest, res: Response) => {
   const { pollId } = req.params;
   const optionIds: string[] = Array.isArray(req.body.optionIds)
