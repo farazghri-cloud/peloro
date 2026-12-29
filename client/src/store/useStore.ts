@@ -11,7 +11,7 @@ import {
   WallpaperStyle,
 } from '../types';
 import { api, getToken, setToken } from '../lib/api';
-import { connectSocket, disconnectSocket } from '../lib/socket';
+import { connectSocket, disconnectSocket, getSocket } from '../lib/socket';
 import { sounds } from '../lib/sounds';
 import {
   getNotificationPermission,
@@ -236,6 +236,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
       mobileView: chatId ? 'chat' : 'list',
       rightDrawer: 'none',
     });
+    getSocket()?.emit('chat:active', { chatId: document.hidden ? null : chatId });
     if (!chatId) return;
 
     await get().fetchMessages(chatId);
@@ -327,7 +328,13 @@ export const useStore = create<PeloroStore>((set, get) => ({
     }
 
     const chat = get().chats.find((c) => c.id === msg.chatId);
-    if (!isMine && !chat?.muted) {
+    const categoryAllowed =
+      !chat ||
+      (chat.type === 'private' && state.user?.notifyPrivate !== false) ||
+      (chat.type === 'group' && state.user?.notifyGroups !== false) ||
+      (chat.type === 'channel' && state.user?.notifyChannels !== false);
+
+    if (!isMine && !chat?.muted && categoryAllowed) {
       sounds.playMessagePop();
       if (state.notificationsEnabled && (document.hidden || !isActive)) {
         const title =
@@ -500,7 +507,11 @@ export const useStore = create<PeloroStore>((set, get) => ({
     localStorage.setItem('peloro_auto_dl_video', String(autoDownloadVideos));
     set({ autoDownloadVideos });
   },
-  setMobileView: (mobileView) => set({ mobileView }),
+  setMobileView: (mobileView) => {
+    set({ mobileView });
+    const active = mobileView === 'chat' && !document.hidden ? get().activeChatId : null;
+    getSocket()?.emit('chat:active', { chatId: active });
+  },
   setActiveCall: (activeCall) => set({ activeCall }),
   patchActiveCall: (patch) =>
     set((s) => ({ activeCall: s.activeCall ? { ...s.activeCall, ...patch } : null })),

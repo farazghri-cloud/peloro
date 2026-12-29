@@ -66,6 +66,22 @@ export const App: React.FC = () => {
     return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
   }, []);
 
+  // Sync active viewing chat with server on tab visibility changes so push only fires when away
+  useEffect(() => {
+    if (!user) return;
+    const syncActive = () => {
+      const s = useStore.getState();
+      const viewing = !document.hidden && (window.innerWidth > 860 || s.mobileView === 'chat') ? s.activeChatId : null;
+      connectSocket().emit('chat:active', { chatId: viewing });
+    };
+    document.addEventListener('visibilitychange', syncActive);
+    window.addEventListener('focus', syncActive);
+    return () => {
+      document.removeEventListener('visibilitychange', syncActive);
+      window.removeEventListener('focus', syncActive);
+    };
+  }, [user?.id]);
+
   // Global Socket.IO event wiring
   useEffect(() => {
     if (!user) return;

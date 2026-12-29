@@ -98,6 +98,15 @@ router.patch('/me', (req: AuthRequest, res: Response) => {
   if (lastSeenPrivacy && ['everyone', 'contacts', 'nobody'].includes(lastSeenPrivacy)) {
     runQuery('UPDATE users SET last_seen_privacy = ? WHERE id = ?', lastSeenPrivacy, req.userId);
   }
+  if (req.body.notifyPrivate !== undefined) {
+    runQuery('UPDATE users SET notify_private = ? WHERE id = ?', req.body.notifyPrivate ? 1 : 0, req.userId);
+  }
+  if (req.body.notifyGroups !== undefined) {
+    runQuery('UPDATE users SET notify_groups = ? WHERE id = ?', req.body.notifyGroups ? 1 : 0, req.userId);
+  }
+  if (req.body.notifyChannels !== undefined) {
+    runQuery('UPDATE users SET notify_channels = ? WHERE id = ?', req.body.notifyChannels ? 1 : 0, req.userId);
+  }
 
   const updated = queryOne('SELECT * FROM users WHERE id = ?', req.userId);
   res.json({ user: sanitizeUser(updated) });

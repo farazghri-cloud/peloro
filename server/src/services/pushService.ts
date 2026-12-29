@@ -3,6 +3,7 @@ import path from 'path';
 import webpush from 'web-push';
 import { config } from '../config';
 import { queryAll, queryOne, runQuery } from '../db/database';
+import { isUserViewingChat } from './chatHelper';
 
 interface VapidKeys {
   publicKey: string;
@@ -144,8 +145,17 @@ export function sendMessagePushNotifications(chatId: string, senderId: string | 
   const chat = queryOne<{ type: string; title: string }>('SELECT type, title FROM chats WHERE id = ?', chatId);
   if (!chat || chat.type === 'saved') return;
 
-  const members = queryAll<{ user_id: string; muted: number }>(
-    'SELECT user_id, muted FROM chat_members WHERE chat_id = ? AND muted = 0',
+  const members = queryAll<{
+    user_id: string;
+    muted: number;
+    notify_private: number;
+    notify_groups: number;
+    notify_channels: number;
+  }>(
+    `SELECT cm.user_id, cm.muted, u.notify_private, u.notify_groups, u.notify_channels
+     FROM chat_members cm
+     JOIN users u ON u.id = cm.user_id
+     WHERE cm.chat_id = ? AND cm.muted = 0 AND u.is_banned = 0`,
     chatId
   );
 
@@ -160,6 +170,13 @@ export function sendMessagePushNotifications(chatId: string, senderId: string | 
 
   for (const m of members) {
     if (senderId && m.user_id === senderId) continue;
+    // Skip push if user disabled this chat category in Settings
+    if (chat.type === 'private' && m.notify_private === 0) continue;
+    if (chat.type === 'group' && m.notify_groups === 0) continue;
+    if (chat.type === 'channel' && m.notify_channels === 0) continue;
+    // Skip push if recipient is actively viewing this exact chat right now!
+    if (isUserViewingChat(m.user_id, chatId)) continue;
+
     sendPushToUser(m.user_id, {
       title,
       body,

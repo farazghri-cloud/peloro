@@ -590,6 +590,86 @@ export const Modals: React.FC = () => {
                     />
                   </label>
 
+                  {/* Per-Category Notification Toggles (Private / Groups / Channels) */}
+                  <div
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderRadius: 12,
+                      padding: '4px 12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                    }}
+                  >
+                    <label
+                      style={{
+                        padding: '10px 0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        cursor: 'pointer',
+                        borderBottom: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <span style={{ fontSize: 14 }}>
+                        {lang === 'fa' ? 'نوتیفیکیشن چت‌های شخصی' : 'Private Chats Notifications'}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={user.notifyPrivate !== false}
+                        onChange={async (e) => {
+                          const val = e.target.checked;
+                          const { user: updated } = await api.patch('/api/users/me', { notifyPrivate: val });
+                          updateUser(updated);
+                        }}
+                      />
+                    </label>
+                    <label
+                      style={{
+                        padding: '10px 0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        cursor: 'pointer',
+                        borderBottom: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <span style={{ fontSize: 14 }}>
+                        {lang === 'fa' ? 'نوتیفیکیشن گروه‌ها' : 'Groups Notifications'}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={user.notifyGroups !== false}
+                        onChange={async (e) => {
+                          const val = e.target.checked;
+                          const { user: updated } = await api.patch('/api/users/me', { notifyGroups: val });
+                          updateUser(updated);
+                        }}
+                      />
+                    </label>
+                    <label
+                      style={{
+                        padding: '10px 0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span style={{ fontSize: 14 }}>
+                        {lang === 'fa' ? 'نوتیفیکیشن کانال‌ها' : 'Channels Notifications'}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={user.notifyChannels !== false}
+                        onChange={async (e) => {
+                          const val = e.target.checked;
+                          const { user: updated } = await api.patch('/api/users/me', { notifyChannels: val });
+                          updateUser(updated);
+                        }}
+                      />
+                    </label>
+                  </div>
+
                   <label
                     style={{
                       background: 'var(--bg-surface)',

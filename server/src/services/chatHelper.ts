@@ -3,6 +3,25 @@ import { queryAll, queryOne, sanitizeUser } from '../db/database';
 
 let ioInstance: SocketServer | null = null;
 const userSockets = new Map<string, Set<string>>();
+const socketActiveChat = new Map<string, string | null>();
+
+export function setSocketActiveChat(socketId: string, chatId: string | null) {
+  if (chatId) socketActiveChat.set(socketId, chatId);
+  else socketActiveChat.delete(socketId);
+}
+
+export function clearSocketActiveChat(socketId: string) {
+  socketActiveChat.delete(socketId);
+}
+
+export function isUserViewingChat(userId: string, chatId: string): boolean {
+  const sockets = userSockets.get(userId);
+  if (!sockets || sockets.size === 0) return false;
+  for (const sid of sockets) {
+    if (socketActiveChat.get(sid) === chatId) return true;
+  }
+  return false;
+}
 
 export function setSocketServer(io: SocketServer) {
   ioInstance = io;

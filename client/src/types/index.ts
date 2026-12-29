@@ -12,6 +12,9 @@ export interface User {
   verified: boolean;
   isAdmin?: boolean;
   isBanned?: boolean;
+  notifyPrivate?: boolean;
+  notifyGroups?: boolean;
+  notifyChannels?: boolean;
   createdAt: number;
   role?: 'owner' | 'admin' | 'member';
   nickname?: string;

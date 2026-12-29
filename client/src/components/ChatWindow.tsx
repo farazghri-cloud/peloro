@@ -23,6 +23,7 @@ import { sounds } from '../lib/sounds';
 
 export const ChatWindow: React.FC = () => {
   const {
+    user,
     chats,
     activeChatId,
     messagesByChat,
@@ -44,39 +45,82 @@ export const ChatWindow: React.FC = () => {
     : [];
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const needsInitialScrollRef = useRef<boolean>(true);
+  const lastSeenMsgIdRef = useRef<string | null>(null);
+
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [newWhileScrolledUp, setNewWhileScrolledUp] = useState(0);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [pinIndex, setPinIndex] = useState(0);
   const [dragging, setDragging] = useState(false);
 
-  useEffect(() => {
-    setHasMore(true);
-    setPinIndex(0);
-    setTimeout(() => scrollToBottom(false), 30);
-  }, [activeChatId]);
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (distFromBottom < 180) {
-      scrollToBottom(true);
-    }
-  }, [messages.length]);
-
   const scrollToBottom = (smooth = true) => {
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    setNewWhileScrolledUp(0);
+    setShowScrollBottom(false);
   };
+
+  // Reset scroll tracking every time the user switches or opens a chat
+  useEffect(() => {
+    needsInitialScrollRef.current = true;
+    lastSeenMsgIdRef.current = null;
+    setHasMore(true);
+    setPinIndex(0);
+    setNewWhileScrolledUp(0);
+    setShowScrollBottom(false);
+    if (messages.length > 0) {
+      needsInitialScrollRef.current = false;
+      lastSeenMsgIdRef.current = messages[messages.length - 1].id;
+      requestAnimationFrame(() => scrollToBottom(false));
+      setTimeout(() => scrollToBottom(false), 60);
+    }
+  }, [activeChatId]);
+
+  // Handle initial message hydration + new incoming messages while scrolled up
+  useEffect(() => {
+    if (!activeChatId || messages.length === 0) return;
+    const latest = messages[messages.length - 1];
+
+    // First batch loaded after opening chat (including after app restart!) -> jump straight to latest!
+    if (needsInitialScrollRef.current) {
+      needsInitialScrollRef.current = false;
+      lastSeenMsgIdRef.current = latest.id;
+      requestAnimationFrame(() => scrollToBottom(false));
+      setTimeout(() => scrollToBottom(false), 70);
+      return;
+    }
+
+    // Only react if a genuinely newer message arrived at the bottom (not when loading older history at top)
+    if (latest.id === lastSeenMsgIdRef.current) return;
+    lastSeenMsgIdRef.current = latest.id;
+
+    const el = scrollRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const isMine = latest.senderId === user?.id;
+
+    if (isMine || distFromBottom < 180) {
+      requestAnimationFrame(() => scrollToBottom(true));
+    } else {
+      // User is reading older messages -> keep scroll position and increment Telegram unread badge!
+      setNewWhileScrolledUp((n) => n + 1);
+      setShowScrollBottom(true);
+    }
+  }, [messages, activeChatId, user?.id]);
 
   const handleScroll = async () => {
     const el = scrollRef.current;
     if (!el || !chat) return;
     const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setShowScrollBottom(distFromBottom > 250);
+    const farFromBottom = distFromBottom > 180;
+    setShowScrollBottom(farFromBottom);
+    if (!farFromBottom && newWhileScrolledUp > 0) {
+      setNewWhileScrolledUp(0);
+    }
 
     if (el.scrollTop < 90 && hasMore && !loadingMore && messages.length > 0) {
       setLoadingMore(true);
@@ -381,12 +425,15 @@ export const ChatWindow: React.FC = () => {
         </div>
       </div>
 
-      {/* Scroll to Bottom FAB */}
-      {showScrollBottom && (
+      {/* Scroll to Bottom FAB with Telegram-style unread counter badge */}
+      {(showScrollBottom || newWhileScrolledUp > 0) && (
         <button
           onClick={() => scrollToBottom(true)}
           className="scroll-bottom-fab"
         >
+          {newWhileScrolledUp > 0 && (
+            <span className="scroll-bottom-badge">{newWhileScrolledUp}</span>
+          )}
           <ArrowDown size={20} />
         </button>
       )}

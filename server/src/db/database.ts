@@ -87,6 +87,9 @@ export function initDatabase() {
       verified INTEGER DEFAULT 0,
       is_admin INTEGER DEFAULT 0,
       is_banned INTEGER DEFAULT 0,
+      notify_private INTEGER DEFAULT 1,
+      notify_groups INTEGER DEFAULT 1,
+      notify_channels INTEGER DEFAULT 1,
       created_at INTEGER NOT NULL
     );
 
@@ -234,6 +237,15 @@ export function initDatabase() {
   if (!cols.includes('is_banned')) {
     db.exec('ALTER TABLE users ADD COLUMN is_banned INTEGER DEFAULT 0;');
   }
+  if (!cols.includes('notify_private')) {
+    db.exec('ALTER TABLE users ADD COLUMN notify_private INTEGER DEFAULT 1;');
+  }
+  if (!cols.includes('notify_groups')) {
+    db.exec('ALTER TABLE users ADD COLUMN notify_groups INTEGER DEFAULT 1;');
+  }
+  if (!cols.includes('notify_channels')) {
+    db.exec('ALTER TABLE users ADD COLUMN notify_channels INTEGER DEFAULT 1;');
+  }
   const cmCols = queryAll<{ name: string }>('PRAGMA table_info(chat_members)').map((c) => c.name);
   if (!cmCols.includes('hidden')) {
     db.exec('ALTER TABLE chat_members ADD COLUMN hidden INTEGER DEFAULT 0;');
@@ -278,6 +290,9 @@ export function sanitizeUser(u: any) {
     verified: Boolean(u.verified),
     isAdmin: Boolean(u.is_admin),
     isBanned: Boolean(u.is_banned),
+    notifyPrivate: u.notify_private !== 0,
+    notifyGroups: u.notify_groups !== 0,
+    notifyChannels: u.notify_channels !== 0,
     createdAt: u.created_at,
   };
 }

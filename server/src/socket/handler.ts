@@ -3,11 +3,13 @@ import { v4 as uuidv4 } from 'uuid';
 import { verifyToken } from '../middleware/auth';
 import { queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
 import {
+  clearSocketActiveChat,
   emitToChat,
   emitToUser,
   formatMessage,
   isUserConnected,
   registerUserSocket,
+  setSocketActiveChat,
   setSocketServer,
   unregisterUserSocket,
 } from '../services/chatHelper';
@@ -121,6 +123,11 @@ export function setupSocketIO(io: SocketServer) {
     const now = Date.now();
     runQuery('UPDATE users SET is_online = 1, last_seen = ? WHERE id = ?', now, userId);
     io.emit('user:presence', { userId, isOnline: true, lastSeen: now });
+
+    // Track which chat this socket is actively viewing in foreground (suppresses redundant push!)
+    socket.on('chat:active', (data: { chatId: string | null }) => {
+      setSocketActiveChat(socket.id, data?.chatId || null);
+    });
 
     // Typing / recording voice / recording video indicator
     socket.on('chat:activity', (data: { chatId: string; activity: 'typing' | 'recording_voice' | 'recording_video' | 'idle' }) => {
@@ -303,6 +310,7 @@ export function setupSocketIO(io: SocketServer) {
     });
 
     socket.on('disconnect', () => {
+      clearSocketActiveChat(socket.id);
       const allOffline = unregisterUserSocket(userId, socket.id);
       if (allOffline) {
         const lastSeen = Date.now();

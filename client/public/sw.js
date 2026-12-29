@@ -1,4 +1,4 @@
-const CACHE_NAME = 'peloro-pwa-v8';
+const CACHE_NAME = 'peloro-pwa-v9';
 const MEDIA_CACHE_NAME = 'peloro-media-cache-v1';
 
 self.addEventListener('install', () => {
@@ -45,10 +45,8 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      const hasFocusedVisibleClient = clients.some(
-        (c) => c.visibilityState === 'visible' && c.focused
-      );
-      if (hasFocusedVisibleClient && !payload.forceShow) {
+      const hasVisibleClient = clients.some((c) => c.visibilityState === 'visible');
+      if (hasVisibleClient && !payload.forceShow && !payload.requireInteraction) {
         return;
       }
 
