@@ -1,0 +1,157 @@
+export interface User {
+  id: string;
+  username: string;
+  displayName: string;
+  phone: string;
+  bio: string;
+  avatarUrl: string;
+  avatarColor: string;
+  isOnline: boolean;
+  lastSeen: number;
+  lastSeenPrivacy: 'everyone' | 'contacts' | 'nobody';
+  verified: boolean;
+  createdAt: number;
+  role?: 'owner' | 'admin' | 'member';
+  nickname?: string;
+}
+
+export interface ReactionGroup {
+  emoji: string;
+  count: number;
+  userIds: string[];
+  me: boolean;
+}
+
+export interface PollOption {
+  id: string;
+  text: string;
+  votes: number;
+  percentage: number;
+}
+
+export interface PollData {
+  id: string;
+  question: string;
+  isAnonymous: boolean;
+  allowsMultiple: boolean;
+  isQuiz: boolean;
+  correctOptionId: string;
+  isClosed: boolean;
+  totalVoters: number;
+  myVotes: string[];
+  options: PollOption[];
+}
+
+export interface ReplyPreview {
+  id: string;
+  senderName: string;
+  type: string;
+  content: string;
+  mediaName: string;
+  isDeleted: boolean;
+}
+
+export interface Message {
+  id: string;
+  chatId: string;
+  senderId: string | null;
+  sender: User | null;
+  type:
+    | 'text'
+    | 'image'
+    | 'video'
+    | 'audio'
+    | 'voice'
+    | 'video_note'
+    | 'file'
+    | 'sticker'
+    | 'poll'
+    | 'location'
+    | 'call'
+    | 'system';
+  content: string;
+  mediaUrl: string;
+  mediaName: string;
+  mediaSize: number;
+  mediaMime: string;
+  mediaDuration: number;
+  mediaWaveform: number[];
+  metadata: Record<string, any>;
+  replyToId: string;
+  replyTo: ReplyPreview | null;
+  forwardFromId: string;
+  forwardSenderName: string;
+  isEdited: boolean;
+  isPinned: boolean;
+  isDeleted: boolean;
+  isRead: boolean;
+  expiresAt: number;
+  viewsCount: number;
+  reactions: ReactionGroup[];
+  poll: PollData | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Chat {
+  id: string;
+  type: 'saved' | 'private' | 'group' | 'channel';
+  title: string;
+  username: string;
+  description: string;
+  avatarUrl: string;
+  avatarColor: string;
+  inviteCode: string;
+  ownerId: string;
+  autoDeleteSeconds: number;
+  memberCount: number;
+  myRole: 'owner' | 'admin' | 'member';
+  pinned: boolean;
+  muted: boolean;
+  archived: boolean;
+  folder: string;
+  unreadMark: boolean;
+  unreadCount: number;
+  peer: User | null;
+  lastMessage: Message | null;
+  pinnedMessages: Message[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CallRecord {
+  id: string;
+  chatId: string;
+  callType: 'voice' | 'video';
+  direction: 'incoming' | 'outgoing';
+  status: string;
+  startedAt: number;
+  connectedAt: number;
+  endedAt: number;
+  durationSeconds: number;
+  peer: User | null;
+}
+
+export interface ActiveCallState {
+  callId: string;
+  chatId: string;
+  callType: 'voice' | 'video';
+  direction: 'incoming' | 'outgoing';
+  status: 'ringing' | 'connecting' | 'connected';
+  peer: User;
+  startedAt: number;
+  connectedAt: number;
+  minimized: boolean;
+}
+
+export interface ChatActivity {
+  userId: string;
+  displayName: string;
+  activity: 'typing' | 'recording_voice' | 'recording_video' | 'idle';
+  expiresAt: number;
+}
+
+export type ThemeMode = 'night' | 'day' | 'tinted' | 'midnight';
+export type WallpaperStyle = 'doodle' | 'gradient' | 'minimal' | 'ocean';
+export type LangCode = 'fa' | 'en';
+export type FolderTab = 'all' | 'unread' | 'private' | 'groups' | 'channels' | 'archived';

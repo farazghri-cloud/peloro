@@ -1,0 +1,156 @@
+import React, { useEffect } from 'react';
+import { useStore } from './store/useStore';
+import { getSocket } from './lib/socket';
+import { sounds } from './lib/sounds';
+import { AuthScreen } from './components/AuthScreen';
+import { Sidebar } from './components/Sidebar';
+import { ChatWindow } from './components/ChatWindow';
+import { RightDrawer } from './components/RightDrawer';
+import { CallOverlay } from './components/CallOverlay';
+import { Modals } from './components/Modals';
+
+export const App: React.FC = () => {
+  const {
+    user,
+    authChecked,
+    initAuth,
+    theme,
+    lang,
+    mobileView,
+    toast,
+    onNewMessage,
+    onUpdatedMessage,
+    onDeletedMessage,
+    onChatRead,
+    onPresence,
+    onActivity,
+    upsertChat,
+    removeChat,
+    setActiveCall,
+    patchActiveCall,
+    showToast,
+  } = useStore();
+
+  useEffect(() => {
+    initAuth();
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    document.documentElement.setAttribute('lang', lang);
+  }, [theme, lang]);
+
+  // Global Socket.IO event wiring
+  useEffect(() => {
+    if (!user) return;
+    const sock = getSocket();
+    if (!sock) return;
+
+    const handleNewMsg = (msg: any) => onNewMessage(msg);
+    const handleUpdMsg = (msg: any) => onUpdatedMessage(msg);
+    const handleDelMsg = (d: any) => onDeletedMessage(d.chatId, d.messageId);
+    const handleChatNew = (chat: any) => upsertChat(chat);
+    const handleChatUpd = (chat: any) => upsertChat(chat);
+    const handleChatRem = (d: any) => removeChat(d.chatId);
+    const handleChatRead = (d: any) => onChatRead(d.chatId, d.userId);
+    const handlePresence = (d: any) => onPresence(d.userId, d.isOnline, d.lastSeen);
+    const handleActivity = (d: any) => onActivity(d.chatId, d.userId, d.displayName, d.activity);
+
+    const handleCallRinging = (d: any) => {
+      patchActiveCall({ callId: d.callId, status: 'ringing' });
+    };
+
+    const handleCallIncoming = (d: any) => {
+      sounds.startRingtone(true);
+      setActiveCall({
+        callId: d.callId,
+        chatId: d.chatId,
+        callType: d.callType,
+        direction: 'incoming',
+        status: 'ringing',
+        peer: d.peer,
+        startedAt: Date.now(),
+        connectedAt: 0,
+        minimized: false,
+      });
+    };
+
+    const handleCallEnded = (d: any) => {
+      sounds.stopRingtone();
+      setActiveCall(null);
+      if (d?.status === 'busy') showToast('User is busy');
+      else if (d?.status === 'rejected') showToast('Call declined');
+      else if (d?.status === 'missed') showToast('No answer');
+    };
+
+    const handleCallError = (d: any) => {
+      sounds.stopRingtone();
+      setActiveCall(null);
+      if (d?.error) showToast(d.error);
+    };
+
+    sock.on('message:new', handleNewMsg);
+    sock.on('message:updated', handleUpdMsg);
+    sock.on('message:deleted', handleDelMsg);
+    sock.on('chat:new', handleChatNew);
+    sock.on('chat:updated', handleChatUpd);
+    sock.on('chat:removed', handleChatRem);
+    sock.on('chat:read', handleChatRead);
+    sock.on('user:presence', handlePresence);
+    sock.on('chat:activity', handleActivity);
+    sock.on('call:ringing', handleCallRinging);
+    sock.on('call:incoming', handleCallIncoming);
+    sock.on('call:ended', handleCallEnded);
+    sock.on('call:error', handleCallError);
+
+    return () => {
+      sock.off('message:new', handleNewMsg);
+      sock.off('message:updated', handleUpdMsg);
+      sock.off('message:deleted', handleDelMsg);
+      sock.off('chat:new', handleChatNew);
+      sock.off('chat:updated', handleChatUpd);
+      sock.off('chat:removed', handleChatRem);
+      sock.off('chat:read', handleChatRead);
+      sock.off('user:presence', handlePresence);
+      sock.off('chat:activity', handleActivity);
+      sock.off('call:ringing', handleCallRinging);
+      sock.off('call:incoming', handleCallIncoming);
+      sock.off('call:ended', handleCallEnded);
+      sock.off('call:error', handleCallError);
+    };
+  }, [user?.id]);
+
+  if (!authChecked) {
+    return (
+      <div
+        style={{
+          height: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--text-secondary)',
+        }}
+      >
+        Peloro...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthScreen />;
+  }
+
+  return (
+    <div className="peloro-app" data-mobile-view={mobileView}>
+      <Sidebar />
+      <ChatWindow />
+      <RightDrawer />
+      <CallOverlay />
+      <Modals />
+      {toast && <div className="peloro-toast">{toast}</div>}
+    </div>
+  );
+};
+
+export default App;

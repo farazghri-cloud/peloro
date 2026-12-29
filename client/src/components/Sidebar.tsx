@@ -1,0 +1,423 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Bookmark,
+  Link2,
+  LogOut,
+  Megaphone,
+  Menu,
+  Moon,
+  PenSquare,
+  Phone,
+  Search,
+  Settings,
+  Sun,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import { useStore } from '../store/useStore';
+import { t } from '../i18n/translations';
+import { FolderTab, User } from '../types';
+import { Avatar } from './Avatar';
+import { ChatListItem } from './ChatListItem';
+import { api } from '../lib/api';
+
+export const Sidebar: React.FC = () => {
+  const {
+    user,
+    chats,
+    activeChatId,
+    selectChat,
+    upsertChat,
+    folderTab,
+    setFolderTab,
+    setActiveModal,
+    theme,
+    setTheme,
+    lang,
+    logout,
+  } = useStore();
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [fabMenuOpen, setFabMenuOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [searchUsers, setSearchUsers] = useState<User[]>([]);
+  const [searchPublicChats, setSearchPublicChats] = useState<any[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setSearchUsers([]);
+      setSearchPublicChats([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await api.get<{ users: User[]; publicChats: any[] }>(
+          `/api/users/search?q=${encodeURIComponent(q)}`
+        );
+        setSearchUsers(res.users || []);
+        setSearchPublicChats(res.publicChats || []);
+      } catch {
+        // ignore
+      } finally {
+        setSearching(false);
+      }
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const counts = useMemo(() => {
+    const nonArchived = chats.filter((c) => !c.archived);
+    return {
+      unread: nonArchived.filter((c) => c.unreadCount > 0 || c.unreadMark).length,
+      archived: chats.filter((c) => c.archived).length,
+    };
+  }, [chats]);
+
+  const filteredChats = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let list = chats;
+    if (q) {
+      return list.filter(
+        (c) =>
+          c.title.toLowerCase().includes(q) ||
+          c.username.toLowerCase().includes(q) ||
+          (c.lastMessage?.content || '').toLowerCase().includes(q)
+      );
+    }
+    if (folderTab === 'archived') return list.filter((c) => c.archived);
+    list = list.filter((c) => !c.archived);
+    if (folderTab === 'unread') return list.filter((c) => c.unreadCount > 0 || c.unreadMark);
+    if (folderTab === 'private') return list.filter((c) => c.type === 'private' || c.type === 'saved');
+    if (folderTab === 'groups') return list.filter((c) => c.type === 'group');
+    if (folderTab === 'channels') return list.filter((c) => c.type === 'channel');
+    return list;
+  }, [chats, folderTab, query]);
+
+  const openSavedMessages = () => {
+    setDrawerOpen(false);
+    const saved = chats.find((c) => c.type === 'saved');
+    if (saved) selectChat(saved.id);
+  };
+
+  const startPrivateChat = async (targetUserId: string) => {
+    try {
+      const { chat } = await api.post('/api/chats/private', { userId: targetUserId });
+      upsertChat(chat);
+      setQuery('');
+      await selectChat(chat.id);
+    } catch {
+      // ignore
+    }
+  };
+
+  const joinPublicChat = async (chatId: string) => {
+    try {
+      const { chat } = await api.post('/api/chats/join', { chatId });
+      upsertChat(chat);
+      setQuery('');
+      await selectChat(chat.id);
+    } catch {
+      // ignore
+    }
+  };
+
+  const tabs: Array<{ id: FolderTab; label: string; badge?: number }> = [
+    { id: 'all', label: t(lang, 'all') },
+    { id: 'unread', label: t(lang, 'unread'), badge: counts.unread },
+    { id: 'private', label: t(lang, 'personal') },
+    { id: 'groups', label: t(lang, 'groups') },
+    { id: 'channels', label: t(lang, 'channels') },
+    ...(counts.archived > 0 ? [{ id: 'archived' as FolderTab, label: t(lang, 'archived'), badge: counts.archived }] : []),
+  ];
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-header">
+        <button className="icon-btn" onClick={() => setDrawerOpen(true)} title="Menu">
+          <Menu size={22} />
+        </button>
+
+        <div className="search-box">
+          <Search size={17} color="var(--text-secondary)" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t(lang, 'searchPlaceholder')}
+          />
+          {query && (
+            <button onClick={() => setQuery('')} style={{ color: 'var(--text-secondary)' }}>
+              <X size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!query && (
+        <div className="folder-tabs">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              className={`folder-tab ${folderTab === tab.id ? 'active' : ''}`}
+              onClick={() => setFolderTab(tab.id)}
+            >
+              <span>{tab.label}</span>
+              {tab.badge && tab.badge > 0 ? <span className="folder-badge">{tab.badge}</span> : null}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="chat-list">
+        {filteredChats.map((chat) => (
+          <ChatListItem
+            key={chat.id}
+            chat={chat}
+            active={chat.id === activeChatId}
+            onSelect={() => selectChat(chat.id)}
+          />
+        ))}
+
+        {query.trim() && (
+          <>
+            {searchUsers.length > 0 && (
+              <div style={{ padding: '10px 12px 4px', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                {lang === 'fa' ? 'کاربران پلورو' : 'Global Users'}
+              </div>
+            )}
+            {searchUsers.map((u) => (
+              <div key={u.id} className="chat-item" onClick={() => startPrivateChat(u.id)}>
+                <Avatar name={u.displayName} url={u.avatarUrl} color={u.avatarColor} size={44} isOnline={u.isOnline} />
+                <div className="chat-info">
+                  <div className="chat-title">{u.displayName}</div>
+                  <div className="chat-sub">@{u.username}</div>
+                </div>
+              </div>
+            ))}
+
+            {searchPublicChats.length > 0 && (
+              <div style={{ padding: '10px 12px 4px', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                {lang === 'fa' ? 'گروه‌ها و کانال‌های عمومی' : 'Public Groups & Channels'}
+              </div>
+            )}
+            {searchPublicChats.map((c) => (
+              <div key={c.id} className="chat-item" onClick={() => joinPublicChat(c.id)}>
+                <Avatar name={c.title} url={c.avatarUrl} color={c.avatarColor} size={44} type={c.type} />
+                <div className="chat-info">
+                  <div className="chat-title">{c.title}</div>
+                  <div className="chat-sub">
+                    {c.username ? `@${c.username} • ` : ''}
+                    {c.memberCount} {c.type === 'channel' ? t(lang, 'subscribers') : t(lang, 'members')}
+                  </div>
+                </div>
+                {!c.isMember && (
+                  <span className="btn-primary" style={{ padding: '4px 10px', fontSize: 12 }}>
+                    {t(lang, 'join')}
+                  </span>
+                )}
+              </div>
+            ))}
+
+            {!searching && filteredChats.length === 0 && searchUsers.length === 0 && searchPublicChats.length === 0 && (
+              <div style={{ textAlign: 'center', padding: 30, color: 'var(--text-muted)', fontSize: 13.5 }}>
+                {lang === 'fa' ? 'نتیجه‌ای یافت نشد' : 'No results found'}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Floating Compose Menu */}
+      <button className="fab" onClick={() => setFabMenuOpen((v) => !v)} title={t(lang, 'newMessage')}>
+        {fabMenuOpen ? <X size={24} /> : <PenSquare size={22} />}
+      </button>
+
+      {fabMenuOpen && (
+        <>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 14 }} onClick={() => setFabMenuOpen(false)} />
+          <div
+            className="popover-menu"
+            style={{
+              position: 'absolute',
+              bottom: 84,
+              insetInlineEnd: 20,
+              zIndex: 16,
+            }}
+          >
+            <button
+              className="popover-item"
+              onClick={() => {
+                setFabMenuOpen(false);
+                setActiveModal('new_chat');
+              }}
+            >
+              <UserPlus size={17} />
+              {t(lang, 'newMessage')}
+            </button>
+            <button
+              className="popover-item"
+              onClick={() => {
+                setFabMenuOpen(false);
+                setActiveModal('new_group');
+              }}
+            >
+              <Users size={17} />
+              {t(lang, 'newGroup')}
+            </button>
+            <button
+              className="popover-item"
+              onClick={() => {
+                setFabMenuOpen(false);
+                setActiveModal('new_channel');
+              }}
+            >
+              <Megaphone size={17} />
+              {t(lang, 'newChannel')}
+            </button>
+            <button
+              className="popover-item"
+              onClick={() => {
+                setFabMenuOpen(false);
+                setActiveModal('join');
+              }}
+            >
+              <Link2 size={17} />
+              {t(lang, 'joinByCode')}
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Telegram-style Left Navigation Drawer */}
+      {drawerOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.52)',
+            zIndex: 250,
+            display: 'flex',
+          }}
+          onClick={() => setDrawerOpen(false)}
+        >
+          <div
+            style={{
+              width: 290,
+              maxWidth: '82vw',
+              height: '100%',
+              background: 'var(--bg-modal)',
+              boxShadow: 'var(--shadow)',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                padding: '22px 18px 16px',
+                background: 'linear-gradient(135deg, #2b5278, #1e3a56)',
+                color: '#fff',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                <Avatar
+                  name={user?.displayName || 'U'}
+                  url={user?.avatarUrl}
+                  color={user?.avatarColor}
+                  size={56}
+                />
+                <button
+                  className="icon-btn"
+                  style={{ color: '#fff' }}
+                  onClick={() => setTheme(theme === 'day' ? 'night' : 'day')}
+                  title={t(lang, 'nightMode')}
+                >
+                  {theme === 'day' ? <Moon size={20} /> : <Sun size={20} />}
+                </button>
+              </div>
+              <div style={{ fontWeight: 700, fontSize: 16 }}>{user?.displayName}</div>
+              <div style={{ fontSize: 13, opacity: 0.8 }}>@{user?.username}</div>
+            </div>
+
+            <div style={{ padding: 8, flex: 1, overflowY: 'auto' }}>
+              <button className="popover-item" onClick={openSavedMessages}>
+                <Bookmark size={18} color="var(--accent-bright)" />
+                {t(lang, 'savedMessages')}
+              </button>
+              <button
+                className="popover-item"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  setActiveModal('new_group');
+                }}
+              >
+                <Users size={18} />
+                {t(lang, 'newGroup')}
+              </button>
+              <button
+                className="popover-item"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  setActiveModal('new_channel');
+                }}
+              >
+                <Megaphone size={18} />
+                {t(lang, 'newChannel')}
+              </button>
+              <button
+                className="popover-item"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  setActiveModal('contacts');
+                }}
+              >
+                <UserPlus size={18} />
+                {t(lang, 'contacts')}
+              </button>
+              <button
+                className="popover-item"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  setActiveModal('calls');
+                }}
+              >
+                <Phone size={18} />
+                {t(lang, 'calls')}
+              </button>
+              <button
+                className="popover-item"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  setActiveModal('settings');
+                }}
+              >
+                <Settings size={18} />
+                {t(lang, 'settings')}
+              </button>
+
+              <div style={{ height: 1, background: 'var(--border-subtle)', margin: '8px 6px' }} />
+
+              <button
+                className="popover-item danger"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  logout();
+                }}
+              >
+                <LogOut size={18} />
+                {t(lang, 'logout')}
+              </button>
+            </div>
+
+            <div style={{ padding: '12px 18px', fontSize: 12, color: 'var(--text-muted)' }}>
+              Peloro Web v1.0 • Self-Hosted
+            </div>
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+};

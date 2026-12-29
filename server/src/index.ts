@@ -1,0 +1,102 @@
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import fs from 'fs';
+import cors from 'cors';
+import helmet from 'helmet';
+import compression from 'compression';
+import rateLimit from 'express-rate-limit';
+import { Server as SocketServer } from 'socket.io';
+import { config } from './config';
+import { initDatabase, runQuery } from './db/database';
+import authRoutes from './routes/auth';
+import userRoutes from './routes/users';
+import chatRoutes from './routes/chats';
+import messageRoutes from './routes/messages';
+import uploadRoutes from './routes/upload';
+import callRoutes from './routes/calls';
+import { setupSocketIO } from './socket/handler';
+
+initDatabase();
+
+const app = express();
+app.set('trust proxy', 1);
+
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
+app.use(compression());
+app.use(cors({ origin: true, credentials: true }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// Gentle rate limiting on auth endpoints
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Serve uploaded media
+app.use(
+  '/uploads',
+  express.static(config.uploadDir, {
+    maxAge: '7d',
+    setHeaders: (res) => {
+      res.setHeader('Accept-Ranges', 'bytes');
+    },
+  })
+);
+
+// Health endpoint
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', app: 'Peloro', timestamp: Date.now() });
+});
+
+// API Routes
+app.use('/api/auth', authLimiter, authRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/chats', chatRoutes);
+app.use('/api', messageRoutes);
+app.use('/api/upload', uploadRoutes);
+app.use('/api/calls', callRoutes);
+
+// Serve built frontend in production
+if (fs.existsSync(config.clientDistDir)) {
+  app.use(express.static(config.clientDistDir, { maxAge: '1d' }));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.startsWith('/socket.io')) {
+      next();
+      return;
+    }
+    res.sendFile(path.join(config.clientDistDir, 'index.html'));
+  });
+}
+
+// Periodically clean expired disappearing messages
+setInterval(() => {
+  try {
+    runQuery('UPDATE messages SET is_deleted = 1 WHERE expires_at > 0 AND expires_at <= ? AND is_deleted = 0', Date.now());
+  } catch {
+    // ignore
+  }
+}, 15000);
+
+const server = http.createServer(app);
+const io = new SocketServer(server, {
+  cors: { origin: true, credentials: true },
+  maxHttpBufferSize: 10 * 1024 * 1024,
+  pingTimeout: 25000,
+  pingInterval: 10000,
+});
+
+setupSocketIO(io);
+
+server.listen(config.port, config.host, () => {
+  console.log(`🚀 Peloro Messenger running on http://${config.host}:${config.port}`);
+});

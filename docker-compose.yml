@@ -1,0 +1,19 @@
+services:
+  peloro:
+    build: .
+    container_name: peloro
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      - PORT=3000
+      - HOST=0.0.0.0
+      - JWT_SECRET=${JWT_SECRET:-peloro-change-me-in-production}
+      - MAX_UPLOAD_MB=100
+    volumes:
+      - peloro_data:/app/server/data
+      - peloro_uploads:/app/server/uploads
+
+volumes:
+  peloro_data:
+  peloro_uploads:

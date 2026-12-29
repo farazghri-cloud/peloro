@@ -1,0 +1,858 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Camera,
+  Check,
+  Phone,
+  PhoneIncoming,
+  PhoneMissed,
+  PhoneOutgoing,
+  Plus,
+  Search,
+  Trash2,
+  Video,
+  X,
+} from 'lucide-react';
+import { useStore } from '../store/useStore';
+import { t } from '../i18n/translations';
+import { api } from '../lib/api';
+import { CallRecord, ThemeMode, User, WallpaperStyle } from '../types';
+import { Avatar } from './Avatar';
+import { formatChatDate, formatDuration } from '../lib/format';
+import { getSocket } from '../lib/socket';
+import { sounds } from '../lib/sounds';
+
+export const Modals: React.FC = () => {
+  const {
+    user,
+    chats,
+    activeChatId,
+    activeModal,
+    setActiveModal,
+    forwardMessage,
+    setForwardMessage,
+    lightboxUrl,
+    setLightboxUrl,
+    upsertChat,
+    selectChat,
+    updateUser,
+    theme,
+    setTheme,
+    wallpaper,
+    setWallpaper,
+    lang,
+    setLang,
+    soundEnabled,
+    setSoundEnabled,
+    setActiveCall,
+    showToast,
+  } = useStore();
+
+  // Settings state
+  const [settingsTab, setSettingsTab] = useState<'profile' | 'appearance' | 'privacy'>('profile');
+  const [profName, setProfName] = useState(user?.displayName || '');
+  const [profUser, setProfUser] = useState(user?.username || '');
+  const [profBio, setProfBio] = useState(user?.bio || '');
+  const [profPhone, setProfPhone] = useState(user?.phone || '');
+  const [sessions, setSessions] = useState<any[]>([]);
+  const [curPass, setCurPass] = useState('');
+  const [newPass, setNewPass] = useState('');
+
+  // Create group/channel state
+  const [title, setTitle] = useState('');
+  const [username, setUsername] = useState('');
+  const [description, setDescription] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [foundUsers, setFoundUsers] = useState<User[]>([]);
+
+  // Join by code state
+  const [joinInput, setJoinInput] = useState('');
+
+  // Poll state
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptions, setPollOptions] = useState(['', '']);
+  const [pollAnonymous, setPollAnonymous] = useState(false);
+  const [pollMultiple, setPollMultiple] = useState(false);
+  const [pollQuiz, setPollQuiz] = useState(false);
+  const [pollCorrectIdx, setPollCorrectIdx] = useState(0);
+
+  // Calls & Contacts state
+  const [callHistory, setCallHistory] = useState<CallRecord[]>([]);
+  const [contacts, setContacts] = useState<User[]>([]);
+
+  // Forward selected targets
+  const [forwardTargets, setForwardTargets] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (activeModal === 'settings' && user) {
+      setProfName(user.displayName);
+      setProfUser(user.username);
+      setProfBio(user.bio);
+      setProfPhone(user.phone);
+      api.get('/api/auth/sessions').then((r) => setSessions(r.sessions || [])).catch(() => {});
+    }
+    if (activeModal === 'calls') {
+      api.get('/api/calls').then((r) => setCallHistory(r.calls || [])).catch(() => {});
+    }
+    if (activeModal === 'contacts') {
+      api.get('/api/users/me/contacts').then((r) => setContacts(r.contacts || [])).catch(() => {});
+    }
+    if (activeModal === 'new_group' || activeModal === 'new_chat') {
+      api.get('/api/users/search?q=').then((r) => setFoundUsers(r.users || [])).catch(() => {});
+      setTitle('');
+      setUsername('');
+      setDescription('');
+      setSelectedIds([]);
+      setUserSearch('');
+    }
+    if (activeModal === 'new_channel') {
+      setTitle('');
+      setUsername('');
+      setDescription('');
+    }
+    if (activeModal === 'poll') {
+      setPollQuestion('');
+      setPollOptions(['', '']);
+      setPollAnonymous(false);
+      setPollMultiple(false);
+      setPollQuiz(false);
+      setPollCorrectIdx(0);
+    }
+  }, [activeModal]);
+
+  useEffect(() => {
+    if (activeModal !== 'new_group' && activeModal !== 'new_chat' && activeModal !== 'contacts') return;
+    const timer = setTimeout(() => {
+      api
+        .get(`/api/users/search?q=${encodeURIComponent(userSearch)}`)
+        .then((r) => setFoundUsers(r.users || []))
+        .catch(() => {});
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [userSearch, activeModal]);
+
+  const close = () => setActiveModal('none');
+
+  const handleAvatarChange = async (file: File) => {
+    try {
+      const up = await api.upload(file, file.name);
+      const { user: updated } = await api.patch('/api/users/me', { avatarUrl: up.url });
+      updateUser(updated);
+      showToast(t(lang, 'save'));
+    } catch (e: any) {
+      showToast(e.message);
+    }
+  };
+
+  const saveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const { user: updated } = await api.patch('/api/users/me', {
+        displayName: profName,
+        username: profUser,
+        bio: profBio,
+        phone: profPhone,
+      });
+      updateUser(updated);
+      showToast(t(lang, 'save'));
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.post('/api/auth/change-password', { currentPassword: curPass, newPassword: newPass });
+      setCurPass('');
+      setNewPass('');
+      showToast(t(lang, 'save'));
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
+  const startDM = async (uid: string) => {
+    try {
+      const { chat } = await api.post('/api/chats/private', { userId: uid });
+      upsertChat(chat);
+      close();
+      await selectChat(chat.id);
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
+  const createGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const { chat } = await api.post('/api/chats/group', {
+        title,
+        username,
+        description,
+        memberIds: selectedIds,
+      });
+      upsertChat(chat);
+      close();
+      await selectChat(chat.id);
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
+  const createChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const { chat } = await api.post('/api/chats/channel', { title, username, description });
+      upsertChat(chat);
+      close();
+      await selectChat(chat.id);
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
+  const handleJoin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = joinInput.trim();
+    if (!val) return;
+    try {
+      const payload = val.startsWith('@') ? { username: val.slice(1) } : { inviteCode: val, username: val };
+      const { chat } = await api.post('/api/chats/join', payload);
+      upsertChat(chat);
+      setJoinInput('');
+      close();
+      await selectChat(chat.id);
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
+  const submitPoll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeChatId) return;
+    const validOpts = pollOptions.map((o) => o.trim()).filter(Boolean);
+    if (!pollQuestion.trim() || validOpts.length < 2) return;
+    try {
+      await api.post(`/api/chats/${activeChatId}/messages`, {
+        type: 'poll',
+        content: pollQuestion.trim(),
+        poll: {
+          question: pollQuestion.trim(),
+          options: validOpts,
+          isAnonymous: pollAnonymous,
+          allowsMultiple: pollMultiple && !pollQuiz,
+          isQuiz: pollQuiz,
+          correctIndex: pollQuiz ? pollCorrectIdx : -1,
+        },
+      });
+      close();
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
+  const handleForward = async () => {
+    if (!forwardMessage || forwardTargets.length === 0) return;
+    try {
+      await api.post(`/api/messages/${forwardMessage.id}/forward`, { targetChatIds: forwardTargets });
+      setForwardMessage(null);
+      setForwardTargets([]);
+      showToast(t(lang, 'forward'));
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
+  const redial = (rec: CallRecord) => {
+    if (!rec.peer) return;
+    close();
+    sounds.startRingtone(false);
+    getSocket()?.emit('call:initiate', {
+      chatId: rec.chatId,
+      targetUserId: rec.peer.id,
+      callType: rec.callType,
+    });
+    setActiveCall({
+      callId: 'pending',
+      chatId: rec.chatId,
+      callType: rec.callType,
+      direction: 'outgoing',
+      status: 'ringing',
+      peer: rec.peer,
+      startedAt: Date.now(),
+      connectedAt: 0,
+      minimized: false,
+    });
+  };
+
+  return (
+    <>
+      {/* Image Lightbox */}
+      {lightboxUrl && (
+        <div className="modal-backdrop" onClick={() => setLightboxUrl(null)} style={{ zIndex: 600 }}>
+          <button
+            className="icon-btn"
+            style={{ position: 'fixed', top: 18, insetInlineEnd: 18, color: '#fff', background: 'rgba(0,0,0,0.5)' }}
+            onClick={() => setLightboxUrl(null)}
+          >
+            <X size={24} />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt=""
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '94vw', maxHeight: '90vh', borderRadius: 12, boxShadow: 'var(--shadow)' }}
+          />
+        </div>
+      )}
+
+      {/* Forward Message Modal */}
+      {forwardMessage && (
+        <div className="modal-backdrop" onClick={() => setForwardMessage(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>{t(lang, 'forwardTo')}</span>
+              <button className="icon-btn" onClick={() => setForwardMessage(null)}>
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ maxHeight: 380 }}>
+              {chats.map((c) => {
+                const picked = forwardTargets.includes(c.id);
+                return (
+                  <div
+                    key={c.id}
+                    className="chat-item"
+                    onClick={() =>
+                      setForwardTargets((prev) =>
+                        picked ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                      )
+                    }
+                  >
+                    <Avatar name={c.title} url={c.avatarUrl} color={c.avatarColor} size={40} type={c.type} />
+                    <div style={{ flex: 1, fontWeight: 600 }}>
+                      {c.type === 'saved' ? t(lang, 'savedMessages') : c.title}
+                    </div>
+                    {picked && <Check size={20} color="var(--accent-bright)" />}
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ padding: 14, borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button className="btn-secondary" onClick={() => setForwardMessage(null)}>
+                {t(lang, 'cancel')}
+              </button>
+              <button className="btn-primary" disabled={forwardTargets.length === 0} onClick={handleForward}>
+                {t(lang, 'forward')} ({forwardTargets.length})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Settings Modal */}
+      {activeModal === 'settings' && user && (
+        <div className="modal-backdrop" onClick={close}>
+          <div className="modal-card" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>{t(lang, 'settings')}</span>
+              <button className="icon-btn" onClick={close}>
+                <X size={20} />
+              </button>
+            </div>
+            <div className="folder-tabs">
+              <button className={`folder-tab ${settingsTab === 'profile' ? 'active' : ''}`} onClick={() => setSettingsTab('profile')}>
+                {t(lang, 'profile')}
+              </button>
+              <button className={`folder-tab ${settingsTab === 'appearance' ? 'active' : ''}`} onClick={() => setSettingsTab('appearance')}>
+                {t(lang, 'appearance')}
+              </button>
+              <button className={`folder-tab ${settingsTab === 'privacy' ? 'active' : ''}`} onClick={() => setSettingsTab('privacy')}>
+                {t(lang, 'privacy')}
+              </button>
+            </div>
+
+            <div className="modal-body">
+              {settingsTab === 'profile' && (
+                <form onSubmit={saveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <label style={{ position: 'relative', cursor: 'pointer' }}>
+                      <Avatar name={user.displayName} url={user.avatarUrl} color={user.avatarColor} size={68} />
+                      <span
+                        style={{
+                          position: 'absolute',
+                          bottom: 0,
+                          insetInlineEnd: 0,
+                          width: 26,
+                          height: 26,
+                          borderRadius: '50%',
+                          background: 'var(--accent-bright)',
+                          color: '#fff',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Camera size={14} />
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        hidden
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleAvatarChange(f);
+                        }}
+                      />
+                    </label>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 16 }}>{user.displayName}</div>
+                      <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>@{user.username}</div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="field-label">{t(lang, 'displayName')}</label>
+                    <input className="field-input" value={profName} onChange={(e) => setProfName(e.target.value)} required />
+                  </div>
+                  <div>
+                    <label className="field-label">{t(lang, 'username')}</label>
+                    <input className="field-input" dir="ltr" value={profUser} onChange={(e) => setProfUser(e.target.value)} required />
+                  </div>
+                  <div>
+                    <label className="field-label">{t(lang, 'bio')}</label>
+                    <textarea className="field-input" rows={2} value={profBio} onChange={(e) => setProfBio(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="field-label">{t(lang, 'phoneOptional')}</label>
+                    <input className="field-input" dir="ltr" value={profPhone} onChange={(e) => setProfPhone(e.target.value)} />
+                  </div>
+                  <button type="submit" className="btn-primary">{t(lang, 'save')}</button>
+                </form>
+              )}
+
+              {settingsTab === 'appearance' && (
+                <>
+                  <div>
+                    <label className="field-label">{t(lang, 'language')}</label>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        className={lang === 'fa' ? 'btn-primary' : 'btn-secondary'}
+                        style={{ flex: 1 }}
+                        onClick={() => setLang('fa')}
+                      >
+                        فارسی (RTL)
+                      </button>
+                      <button
+                        className={lang === 'en' ? 'btn-primary' : 'btn-secondary'}
+                        style={{ flex: 1 }}
+                        onClick={() => setLang('en')}
+                      >
+                        English (LTR)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="field-label">{t(lang, 'theme')}</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+                      {([
+                        { id: 'night', label: 'Night Blue', color: '#17212b' },
+                        { id: 'day', label: 'Day Classic', color: '#eef3f7' },
+                        { id: 'tinted', label: 'Tinted Dark', color: '#1b2633' },
+                        { id: 'midnight', label: 'Midnight OLED', color: '#080808' },
+                      ] as Array<{ id: ThemeMode; label: string; color: string }>).map((th) => (
+                        <button
+                          key={th.id}
+                          onClick={() => setTheme(th.id)}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 10,
+                            background: 'var(--bg-surface)',
+                            border: theme === th.id ? '2px solid var(--accent-bright)' : '1px solid var(--border-subtle)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                          }}
+                        >
+                          <span style={{ width: 20, height: 20, borderRadius: '50%', background: th.color, border: '1px solid rgba(128,128,128,0.4)' }} />
+                          <span style={{ fontSize: 13.5, fontWeight: 500 }}>{th.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="field-label">{t(lang, 'wallpaper')}</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+                      {(['doodle', 'gradient', 'ocean', 'minimal'] as WallpaperStyle[]).map((wp) => (
+                        <button
+                          key={wp}
+                          className={wallpaper === wp ? 'btn-primary' : 'btn-secondary'}
+                          onClick={() => setWallpaper(wp)}
+                        >
+                          {wp}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 4px', cursor: 'pointer' }}>
+                    <span>{t(lang, 'soundEffects')}</span>
+                    <input
+                      type="checkbox"
+                      checked={soundEnabled}
+                      onChange={(e) => setSoundEnabled(e.target.checked)}
+                    />
+                  </label>
+                </>
+              )}
+
+              {settingsTab === 'privacy' && (
+                <>
+                  <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>{t(lang, 'changePassword')}</div>
+                    <input
+                      className="field-input"
+                      type="password"
+                      placeholder={t(lang, 'currentPassword')}
+                      value={curPass}
+                      onChange={(e) => setCurPass(e.target.value)}
+                      required
+                    />
+                    <input
+                      className="field-input"
+                      type="password"
+                      placeholder={t(lang, 'newPassword')}
+                      value={newPass}
+                      onChange={(e) => setNewPass(e.target.value)}
+                      minLength={6}
+                      required
+                    />
+                    <button type="submit" className="btn-primary">{t(lang, 'save')}</button>
+                  </form>
+
+                  <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
+                    <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 8 }}>{t(lang, 'activeSessions')}</div>
+                    {sessions.map((s) => (
+                      <div
+                        key={s.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '8px 10px',
+                          background: 'var(--bg-surface)',
+                          borderRadius: 10,
+                          marginBottom: 6,
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+                            {s.deviceInfo}{' '}
+                            {s.current && <span style={{ color: 'var(--online)', fontSize: 11.5 }}>({t(lang, 'currentSession')})</span>}
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{s.ipAddress || 'Web'}</div>
+                        </div>
+                        {!s.current && (
+                          <button
+                            className="btn-secondary"
+                            style={{ color: 'var(--danger)', padding: '5px 10px', fontSize: 12 }}
+                            onClick={async () => {
+                              await api.delete(`/api/auth/sessions/${s.id}`);
+                              setSessions((prev) => prev.filter((x) => x.id !== s.id));
+                            }}
+                          >
+                            {t(lang, 'terminate')}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* New Chat / Contacts Modal */}
+      {(activeModal === 'new_chat' || activeModal === 'contacts') && (
+        <div className="modal-backdrop" onClick={close}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>{activeModal === 'contacts' ? t(lang, 'contacts') : t(lang, 'newMessage')}</span>
+              <button className="icon-btn" onClick={close}>
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="search-box">
+                <Search size={17} color="var(--text-secondary)" />
+                <input
+                  autoFocus
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder={t(lang, 'searchPlaceholder')}
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {(userSearch.trim() || activeModal === 'new_chat' ? foundUsers : contacts).map((u) => (
+                  <div key={u.id} className="chat-item" onClick={() => startDM(u.id)}>
+                    <Avatar name={u.displayName} url={u.avatarUrl} color={u.avatarColor} size={42} isOnline={u.isOnline} />
+                    <div className="chat-info">
+                      <div className="chat-title">{u.displayName}</div>
+                      <div className="chat-sub">@{u.username}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* New Group Modal */}
+      {activeModal === 'new_group' && (
+        <div className="modal-backdrop" onClick={close}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>{t(lang, 'newGroup')}</span>
+              <button className="icon-btn" onClick={close}>
+                <X size={20} />
+              </button>
+            </div>
+            <form className="modal-body" onSubmit={createGroup}>
+              <div>
+                <label className="field-label">{t(lang, 'title')}</label>
+                <input className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
+              </div>
+              <div>
+                <label className="field-label">{t(lang, 'publicLink')}</label>
+                <input className="field-input" dir="ltr" placeholder="my_group" value={username} onChange={(e) => setUsername(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">{t(lang, 'description')}</label>
+                <input className="field-input" value={description} onChange={(e) => setDescription(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">{t(lang, 'addMembers')} ({selectedIds.length})</label>
+                <input className="field-input" placeholder={t(lang, 'searchPlaceholder')} value={userSearch} onChange={(e) => setUserSearch(e.target.value)} />
+                <div style={{ maxHeight: 160, overflowY: 'auto', marginTop: 6 }}>
+                  {foundUsers.map((u) => {
+                    const picked = selectedIds.includes(u.id);
+                    return (
+                      <div
+                        key={u.id}
+                        className="chat-item"
+                        onClick={() =>
+                          setSelectedIds((prev) => (picked ? prev.filter((id) => id !== u.id) : [...prev, u.id]))
+                        }
+                      >
+                        <Avatar name={u.displayName} url={u.avatarUrl} color={u.avatarColor} size={34} />
+                        <div style={{ flex: 1, fontSize: 13.5 }}>{u.displayName} (@{u.username})</div>
+                        {picked && <Check size={18} color="var(--accent-bright)" />}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+              <button type="submit" className="btn-primary">{t(lang, 'create')}</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* New Channel Modal */}
+      {activeModal === 'new_channel' && (
+        <div className="modal-backdrop" onClick={close}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>{t(lang, 'newChannel')}</span>
+              <button className="icon-btn" onClick={close}>
+                <X size={20} />
+              </button>
+            </div>
+            <form className="modal-body" onSubmit={createChannel}>
+              <div>
+                <label className="field-label">{t(lang, 'title')}</label>
+                <input className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
+              </div>
+              <div>
+                <label className="field-label">{t(lang, 'publicLink')}</label>
+                <input className="field-input" dir="ltr" placeholder="peloro_channel" value={username} onChange={(e) => setUsername(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label">{t(lang, 'description')}</label>
+                <textarea className="field-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+              </div>
+              <button type="submit" className="btn-primary">{t(lang, 'create')}</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Join Group/Channel Modal */}
+      {activeModal === 'join' && (
+        <div className="modal-backdrop" onClick={close}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>{t(lang, 'joinByCode')}</span>
+              <button className="icon-btn" onClick={close}>
+                <X size={20} />
+              </button>
+            </div>
+            <form className="modal-body" onSubmit={handleJoin}>
+              <input
+                className="field-input"
+                dir="ltr"
+                placeholder="@peloro_general or invite code"
+                value={joinInput}
+                onChange={(e) => setJoinInput(e.target.value)}
+                required
+                autoFocus
+              />
+              <button type="submit" className="btn-primary">{t(lang, 'join')}</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create Poll Modal */}
+      {activeModal === 'poll' && (
+        <div className="modal-backdrop" onClick={close}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>{t(lang, 'createPoll')}</span>
+              <button className="icon-btn" onClick={close}>
+                <X size={20} />
+              </button>
+            </div>
+            <form className="modal-body" onSubmit={submitPoll}>
+              <div>
+                <label className="field-label">{t(lang, 'pollQuestion')}</label>
+                <input
+                  className="field-input"
+                  value={pollQuestion}
+                  onChange={(e) => setPollQuestion(e.target.value)}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {pollOptions.map((opt, idx) => (
+                  <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {pollQuiz && (
+                      <input
+                        type="radio"
+                        name="quizCorrect"
+                        checked={pollCorrectIdx === idx}
+                        onChange={() => setPollCorrectIdx(idx)}
+                      />
+                    )}
+                    <input
+                      className="field-input"
+                      placeholder={`${t(lang, 'pollOption')} ${idx + 1}`}
+                      value={opt}
+                      onChange={(e) =>
+                        setPollOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
+                      }
+                      required={idx < 2}
+                    />
+                    {pollOptions.length > 2 && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => setPollOptions((prev) => prev.filter((_, i) => i !== idx))}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {pollOptions.length < 8 && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setPollOptions((prev) => [...prev, ''])}
+                  >
+                    <Plus size={16} />
+                    {t(lang, 'addOption')}
+                  </button>
+                )}
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
+                <input type="checkbox" checked={pollAnonymous} onChange={(e) => setPollAnonymous(e.target.checked)} />
+                {t(lang, 'anonymousVoting')}
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
+                <input type="checkbox" checked={pollMultiple} onChange={(e) => setPollMultiple(e.target.checked)} disabled={pollQuiz} />
+                {t(lang, 'multipleAnswers')}
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
+                <input type="checkbox" checked={pollQuiz} onChange={(e) => setPollQuiz(e.target.checked)} />
+                {t(lang, 'quizMode')}
+              </label>
+
+              <button type="submit" className="btn-primary">{t(lang, 'create')}</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Calls History Modal */}
+      {activeModal === 'calls' && (
+        <div className="modal-backdrop" onClick={close}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>{t(lang, 'calls')}</span>
+              <button className="icon-btn" onClick={close}>
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body">
+              {callHistory.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: 28, color: 'var(--text-secondary)' }}>
+                  {t(lang, 'noCallsYet')}
+                </div>
+              ) : (
+                callHistory.map((c) => (
+                  <div key={c.id} className="chat-item" style={{ cursor: 'default' }}>
+                    <Avatar
+                      name={c.peer?.displayName || '?'}
+                      url={c.peer?.avatarUrl}
+                      color={c.peer?.avatarColor}
+                      size={44}
+                      isOnline={Boolean(c.peer?.isOnline)}
+                    />
+                    <div className="chat-info">
+                      <div className="chat-title">{c.peer?.displayName || 'User'}</div>
+                      <div className="chat-sub" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        {c.status === 'missed' || c.status === 'rejected' ? (
+                          <PhoneMissed size={13} color="#ff6b6b" />
+                        ) : c.direction === 'outgoing' ? (
+                          <PhoneOutgoing size={13} color="#4dcd5e" />
+                        ) : (
+                          <PhoneIncoming size={13} color="#3390ec" />
+                        )}
+                        <span>
+                          {c.durationSeconds > 0 ? formatDuration(c.durationSeconds) : c.status} •{' '}
+                          {formatChatDate(c.startedAt, lang)}
+                        </span>
+                      </div>
+                    </div>
+                    <button className="icon-btn accent" onClick={() => redial(c)}>
+                      {c.callType === 'video' ? <Video size={19} /> : <Phone size={19} />}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
