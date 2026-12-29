@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Video,
   VideoOff,
+  Volume1,
   Volume2,
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
@@ -39,6 +40,7 @@ export const CallOverlay: React.FC = () => {
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const [audioMuted, setAudioMuted] = useState(false);
+  const [speakerOn, setSpeakerOn] = useState(false);
   const [videoEnabled, setVideoEnabled] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
   const [remoteHasVideo, setRemoteHasVideo] = useState(false);
@@ -109,6 +111,7 @@ export const CallOverlay: React.FC = () => {
     iceRestartedRef.current = false;
     facingModeRef.current = 'user';
     setAudioMuted(false);
+    setSpeakerOn(false);
     setVideoEnabled(false);
     setScreenSharing(false);
     setRemoteHasVideo(false);
@@ -121,8 +124,13 @@ export const CallOverlay: React.FC = () => {
   useEffect(() => {
     if (!activeCall) {
       cleanupMedia();
+    } else {
+      // Default to speaker ON for video calls, earpiece (OFF) for voice calls (like Telegram)
+      const defaultSpeaker = activeCall.callType === 'video';
+      setSpeakerOn(defaultSpeaker);
+      applyAudioRoute(defaultSpeaker, false).catch(() => {});
     }
-  }, [Boolean(activeCall)]);
+  }, [Boolean(activeCall), activeCall?.callType]);
 
   useEffect(() => {
     return () => cleanupMedia();
@@ -442,6 +450,104 @@ export const CallOverlay: React.FC = () => {
     setActiveCall(null);
   };
 
+  const applyAudioRoute = async (wantSpeaker: boolean, userInitiated: boolean) => {
+    const audioEl = remoteAudioRef.current as (HTMLAudioElement & {
+      setSinkId?: (id: string) => Promise<void>;
+      webkitShowPlaybackTargetPicker?: () => void;
+    }) | null;
+    if (!audioEl) return;
+
+    const isIOS =
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+    let switchedHardwareSink = false;
+
+    if (typeof audioEl.setSinkId === 'function' && navigator.mediaDevices?.enumerateDevices) {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const outputs = devices.filter((d) => d.kind === 'audiooutput');
+        if (outputs.length > 0) {
+          let target: MediaDeviceInfo | undefined;
+          if (wantSpeaker) {
+            target =
+              outputs.find((d) => /speaker|loudspeaker/i.test(d.label)) ||
+              outputs.find((d) => d.deviceId === 'default') ||
+              outputs[0];
+          } else {
+            target =
+              outputs.find((d) => /earpiece|receiver|handset|phone/i.test(d.label)) ||
+              outputs.find((d) => d.deviceId === 'communications') ||
+              outputs.find((d) => /headset|headphone|bluetooth|airpods/i.test(d.label));
+          }
+          if (target) {
+            await audioEl.setSinkId(target.deviceId);
+            switchedHardwareSink = true;
+          }
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+
+    // If user clicked the button and browser supports native selectAudioOutput() (Chrome desktop/Android)
+    if (
+      userInitiated &&
+      !switchedHardwareSink &&
+      typeof (navigator.mediaDevices as any)?.selectAudioOutput === 'function'
+    ) {
+      try {
+        const selected = await (navigator.mediaDevices as any).selectAudioOutput();
+        if (selected?.deviceId && typeof audioEl.setSinkId === 'function') {
+          await audioEl.setSinkId(selected.deviceId);
+          switchedHardwareSink = true;
+        }
+      } catch {
+        // User cancelled picker
+      }
+    }
+
+    // Adjust volume softly as fallback on non-iOS browsers without separate earpiece sink
+    if (!switchedHardwareSink && !isIOS) {
+      try {
+        audioEl.volume = wantSpeaker ? 1.0 : 0.35;
+      } catch {
+        // ignore
+      }
+    } else if (switchedHardwareSink) {
+      try {
+        audioEl.volume = 1.0;
+      } catch {
+        // ignore
+      }
+    }
+
+    if (userInitiated) {
+      if (isIOS && !switchedHardwareSink) {
+        if (typeof audioEl.webkitShowPlaybackTargetPicker === 'function') {
+          try {
+            audioEl.webkitShowPlaybackTargetPicker();
+          } catch {
+            // ignore
+          }
+        }
+        if (!wantSpeaker) {
+          showToast(t(lang, 'iosEarpieceNote'));
+        } else {
+          showToast(t(lang, 'speaker'));
+        }
+      } else {
+        showToast(wantSpeaker ? t(lang, 'speaker') : t(lang, 'earpiece'));
+      }
+    }
+  };
+
+  const toggleSpeaker = () => {
+    const next = !speakerOn;
+    setSpeakerOn(next);
+    applyAudioRoute(next, true);
+  };
+
   const toggleMute = () => {
     const stream = localStreamRef.current;
     if (!stream) return;
@@ -703,6 +809,15 @@ export const CallOverlay: React.FC = () => {
                   title={audioMuted ? t(lang, 'unmute') : t(lang, 'mute')}
                 >
                   {audioMuted ? <MicOff size={22} /> : <Mic size={22} />}
+                </button>
+
+                <button
+                  type="button"
+                  className={`call-btn ${speakerOn ? 'active' : ''}`}
+                  onClick={toggleSpeaker}
+                  title={speakerOn ? t(lang, 'speaker') : t(lang, 'earpiece')}
+                >
+                  {speakerOn ? <Volume2 size={22} /> : <Volume1 size={22} />}
                 </button>
 
                 <button

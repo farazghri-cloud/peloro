@@ -1853,4 +1853,13 @@ a:hover {
     height: 150px;
     bottom: calc(108px + env(safe-area-inset-bottom));
   }
+  .call-controls {
+    gap: 10px;
+    padding: 11px 14px;
+    max-width: calc(100vw - 24px);
+  }
+  .call-btn {
+    width: 48px;
+    height: 48px;
+  }
 }
