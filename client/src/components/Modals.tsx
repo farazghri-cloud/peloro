@@ -13,6 +13,7 @@ import {
   PhoneMissed,
   PhoneOutgoing,
   Plus,
+  QrCode,
   Search,
   Smartphone,
   Trash2,
@@ -31,7 +32,7 @@ import {
 import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
 import { api } from '../lib/api';
-import { CallRecord, ThemeMode, User, WallpaperStyle } from '../types';
+import { AccentPreset, CallRecord, ThemeMode, User, WallpaperStyle } from '../types';
 import { Avatar } from './Avatar';
 import { saveMediaSafely } from './MediaCard';
 import { formatChatDate, formatDuration } from '../lib/format';
@@ -60,12 +61,15 @@ export const Modals: React.FC = () => {
     updateUser,
     theme,
     setTheme,
+    accentPreset,
+    setAccentPreset,
     wallpaper,
     setWallpaper,
     customWallpaperUrl,
     setCustomWallpaperUrl,
     fontSize,
     setFontSize,
+    setQrModalData,
     lang,
     setLang,
     soundEnabled,
@@ -96,6 +100,7 @@ export const Modals: React.FC = () => {
   const [profBio, setProfBio] = useState(user?.bio || '');
   const [profPhone, setProfPhone] = useState(user?.phone || '');
   const [profStatusEmoji, setProfStatusEmoji] = useState(user?.statusEmoji || '');
+  const [profAvatarColor, setProfAvatarColor] = useState(user?.avatarColor || '#65aadd');
   const [sessions, setSessions] = useState<any[]>([]);
   const [blockedList, setBlockedList] = useState<User[]>([]);
   const [curPass, setCurPass] = useState('');
@@ -138,6 +143,7 @@ export const Modals: React.FC = () => {
       setProfBio(user.bio);
       setProfPhone(user.phone);
       setProfStatusEmoji(user.statusEmoji || '');
+      setProfAvatarColor(user.avatarColor || '#65aadd');
       setShowDeleteAccount(false);
       setDeletePass('');
       api.get('/api/auth/sessions').then((r) => setSessions(r.sessions || [])).catch(() => {});
@@ -209,6 +215,7 @@ export const Modals: React.FC = () => {
         bio: profBio,
         phone: profPhone,
         statusEmoji: profStatusEmoji,
+        avatarColor: profAvatarColor,
       });
       updateUser(updated);
       showToast(t(lang, 'save'));
@@ -641,10 +648,28 @@ export const Modals: React.FC = () => {
                         }}
                       />
                     </label>
-                    <div>
+                    <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 700, fontSize: 16 }}>{user.displayName}</div>
                       <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>@{user.username}</div>
                     </div>
+                    <button
+                      type="button"
+                      className="icon-btn accent"
+                      onClick={() =>
+                        setQrModalData({
+                          title: user.displayName,
+                          subtitle: `@${user.username}`,
+                          url: `${window.location.origin}/?u=${encodeURIComponent(user.username)}`,
+                          avatarName: user.displayName,
+                          avatarUrl: user.avatarUrl,
+                          avatarColor: profAvatarColor || user.avatarColor,
+                          type: 'private',
+                        })
+                      }
+                      title={t(lang, 'qrCode')}
+                    >
+                      <QrCode size={21} />
+                    </button>
                   </div>
 
                   <div>
@@ -683,6 +708,28 @@ export const Modals: React.FC = () => {
                           {em || t(lang, 'noEmoji')}
                         </button>
                       ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="field-label">{t(lang, 'profileColor')}</label>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      {['#65aadd', '#e17076', '#faa774', '#a695e7', '#7bc862', '#6ec9cb', '#ee7aae', '#f39c12', '#2ecc71'].map(
+                        (col) => (
+                          <button
+                            key={col}
+                            type="button"
+                            onClick={() => setProfAvatarColor(col)}
+                            style={{
+                              width: 28,
+                              height: 28,
+                              borderRadius: '50%',
+                              background: col,
+                              border: profAvatarColor === col ? '3px solid #fff' : '2px solid transparent',
+                              boxShadow: profAvatarColor === col ? '0 0 0 2px var(--accent-bright)' : 'none',
+                            }}
+                          />
+                        )
+                      )}
                     </div>
                   </div>
                   <button type="submit" className="btn-primary">{t(lang, 'save')}</button>
@@ -1034,6 +1081,42 @@ export const Modals: React.FC = () => {
                         >
                           <span style={{ width: 20, height: 20, borderRadius: '50%', background: th.color, border: '1px solid rgba(128,128,128,0.4)' }} />
                           <span style={{ fontSize: 13.5, fontWeight: 500 }}>{th.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Custom App & Bubble Accent Color */}
+                  <div>
+                    <label className="field-label">{t(lang, 'accentColor')}</label>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                      {([
+                        { id: 'blue', color: '#3390ec' },
+                        { id: 'purple', color: '#8774e1' },
+                        { id: 'green', color: '#2ecc71' },
+                        { id: 'orange', color: '#f39c12' },
+                        { id: 'pink', color: '#ee5a9c' },
+                        { id: 'red', color: '#e53935' },
+                        { id: 'teal', color: '#00acc1' },
+                      ] as Array<{ id: AccentPreset; color: string }>).map((ac) => (
+                        <button
+                          key={ac.id}
+                          type="button"
+                          onClick={() => setAccentPreset(ac.id)}
+                          style={{
+                            width: 34,
+                            height: 34,
+                            borderRadius: '50%',
+                            background: ac.color,
+                            border: accentPreset === ac.id ? '3px solid #fff' : '2px solid transparent',
+                            boxShadow: accentPreset === ac.id ? `0 0 0 2px ${ac.color}` : '0 2px 6px rgba(0,0,0,0.25)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                          title={ac.id}
+                        >
+                          {accentPreset === ac.id && <Check size={16} color="#fff" strokeWidth={3} />}
                         </button>
                       ))}
                     </div>

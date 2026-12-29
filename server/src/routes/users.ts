@@ -112,6 +112,13 @@ router.patch('/me', (req: AuthRequest, res: Response) => {
     runQuery('UPDATE users SET status_emoji = ? WHERE id = ?', emoji, req.userId);
     getSocketServer()?.emit('user:status', { userId: req.userId, statusEmoji: emoji });
   }
+  if (req.body.avatarColor !== undefined) {
+    const col = String(req.body.avatarColor || '').trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(col)) {
+      runQuery('UPDATE users SET avatar_color = ? WHERE id = ?', col, req.userId);
+      getSocketServer()?.emit('user:avatar_color', { userId: req.userId, avatarColor: col });
+    }
+  }
 
   const updated = queryOne('SELECT * FROM users WHERE id = ?', req.userId);
   res.json({ user: sanitizeUser(updated) });

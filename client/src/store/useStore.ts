@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  AccentPreset,
   ActiveCallState,
   Chat,
   ChatActivity,
@@ -7,6 +8,8 @@ import {
   FolderTab,
   LangCode,
   Message,
+  MessageEffectType,
+  QrModalData,
   StoryGroup,
   ThemeMode,
   User,
@@ -39,6 +42,8 @@ interface PeloroStore {
   forwardMessage: Message | null;
   forwardMessageIds: string[];
   commentsMessage: Message | null;
+  qrModalData: QrModalData | null;
+  activeEffect: { id: number; type: MessageEffectType } | null;
   selectedMessageIds: string[];
   draftsByChat: Record<string, string>;
   lightboxUrl: string | null;
@@ -59,6 +64,7 @@ interface PeloroStore {
   showPermissionsModal: boolean;
   folderTab: FolderTab;
   theme: ThemeMode;
+  accentPreset: AccentPreset;
   wallpaper: WallpaperStyle;
   customWallpaperUrl: string;
   fontSize: number;
@@ -90,6 +96,7 @@ interface PeloroStore {
   onChatRead: (chatId: string, readerId: string) => void;
   onPresence: (userId: string, isOnline: boolean, lastSeen: number) => void;
   onUserStatusEmoji: (userId: string, statusEmoji: string) => void;
+  onUserAvatarColor: (userId: string, avatarColor: string) => void;
   onActivity: (chatId: string, userId: string, displayName: string, activity: ChatActivity['activity']) => void;
 
   setReplyTo: (msg: Message | null) => void;
@@ -97,6 +104,9 @@ interface PeloroStore {
   setForwardMessage: (msg: Message | null) => void;
   setForwardMessageIds: (ids: string[]) => void;
   setCommentsMessage: (msg: Message | null) => void;
+  setQrModalData: (data: QrModalData | null) => void;
+  triggerEffect: (type: MessageEffectType) => void;
+  clearEffect: (id: number) => void;
   toggleSelectMessage: (id: string) => void;
   clearSelectedMessages: () => void;
   setDraft: (chatId: string, text: string) => void;
@@ -107,6 +117,7 @@ interface PeloroStore {
   setShowPermissionsModal: (show: boolean) => void;
   setFolderTab: (tab: FolderTab) => void;
   setTheme: (theme: ThemeMode) => void;
+  setAccentPreset: (accent: AccentPreset) => void;
   setWallpaper: (wp: WallpaperStyle) => void;
   setCustomWallpaperUrl: (url: string) => void;
   setFontSize: (px: number) => void;
@@ -123,6 +134,7 @@ interface PeloroStore {
 }
 
 const savedTheme = (localStorage.getItem('peloro_theme') as ThemeMode) || 'night';
+const savedAccent = (localStorage.getItem('peloro_accent_preset') as AccentPreset) || 'blue';
 const savedWallpaper = (localStorage.getItem('peloro_wallpaper') as WallpaperStyle) || 'doodle';
 const savedCustomWallpaper = localStorage.getItem('peloro_custom_wallpaper') || '';
 const savedFontSize = (() => {
@@ -180,6 +192,8 @@ export const useStore = create<PeloroStore>((set, get) => ({
   forwardMessage: null,
   forwardMessageIds: [],
   commentsMessage: null,
+  qrModalData: null,
+  activeEffect: null,
   selectedMessageIds: [],
   draftsByChat: savedDrafts,
   lightboxUrl: null,
@@ -189,6 +203,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
   showPermissionsModal: false,
   folderTab: 'all',
   theme: savedTheme,
+  accentPreset: savedAccent,
   wallpaper: savedWallpaper,
   customWallpaperUrl: savedCustomWallpaper,
   fontSize: savedFontSize,
@@ -218,11 +233,37 @@ export const useStore = create<PeloroStore>((set, get) => ({
       if (get().notificationsEnabled && getNotificationPermission() === 'granted') {
         subscribeToWebPush().catch(() => {});
       }
-      // Handle cold-start deep link when user tapped a push notification while app was closed
+      // Handle cold-start deep links (?chat=..., ?u=username, ?join=code)
       const params = new URLSearchParams(window.location.search);
       const targetChat = params.get('chat');
+      const targetUser = params.get('u');
+      const joinCode = params.get('join');
       if (targetChat) {
         get().selectChat(targetChat).catch(() => {});
+        window.history.replaceState({}, '', '/');
+      } else if (joinCode) {
+        api
+          .post<{ chat: Chat }>('/api/chats/join', { inviteCode: joinCode, username: joinCode })
+          .then(({ chat }) => {
+            get().upsertChat(chat);
+            get().selectChat(chat.id);
+          })
+          .catch(() => {});
+        window.history.replaceState({}, '', '/');
+      } else if (targetUser) {
+        api
+          .get<{ users: User[] }>(`/api/users/search?q=${encodeURIComponent(targetUser)}`)
+          .then(async (res) => {
+            const match = (res.users || []).find(
+              (u) => u.username.toLowerCase() === targetUser.replace(/^@/, '').toLowerCase()
+            );
+            if (match) {
+              const { chat } = await api.post<{ chat: Chat }>('/api/chats/private', { userId: match.id });
+              get().upsertChat(chat);
+              await get().selectChat(chat.id);
+            }
+          })
+          .catch(() => {});
         window.history.replaceState({}, '', '/');
       }
     } catch {
@@ -393,6 +434,10 @@ export const useStore = create<PeloroStore>((set, get) => ({
       };
     });
 
+    if (isActive && msg.metadata?.effect) {
+      get().triggerEffect(msg.metadata.effect as MessageEffectType);
+    }
+
     if (isActive && !isMine) {
       api.post(`/api/chats/${msg.chatId}/read`).catch(() => {});
     }
@@ -510,6 +555,17 @@ export const useStore = create<PeloroStore>((set, get) => ({
     }));
   },
 
+  onUserAvatarColor: (userId, avatarColor) => {
+    set((s) => ({
+      user: s.user && s.user.id === userId ? { ...s.user, avatarColor } : s.user,
+      chats: s.chats.map((c) =>
+        c.peer?.id === userId && !c.blockedByPeer && !c.isDeletedAccount
+          ? { ...c, avatarColor, peer: { ...c.peer, avatarColor } }
+          : c
+      ),
+    }));
+  },
+
   onActivity: (chatId, userId, displayName, activity) => {
     if (userId === get().user?.id) return;
     const timerKey = `${chatId}:${userId}`;
@@ -550,6 +606,9 @@ export const useStore = create<PeloroStore>((set, get) => ({
   setForwardMessage: (msg) => set({ forwardMessage: msg, forwardMessageIds: msg ? [msg.id] : [] }),
   setForwardMessageIds: (ids) => set({ forwardMessageIds: ids, forwardMessage: null }),
   setCommentsMessage: (commentsMessage) => set({ commentsMessage }),
+  setQrModalData: (qrModalData) => set({ qrModalData }),
+  triggerEffect: (type) => set({ activeEffect: { id: Date.now() + Math.floor(Math.random() * 1000), type } }),
+  clearEffect: (id) => set((s) => (s.activeEffect?.id === id ? { activeEffect: null } : s)),
   toggleSelectMessage: (id) =>
     set((s) => ({
       selectedMessageIds: s.selectedMessageIds.includes(id)
@@ -578,6 +637,10 @@ export const useStore = create<PeloroStore>((set, get) => ({
   setTheme: (theme) => {
     localStorage.setItem('peloro_theme', theme);
     set({ theme });
+  },
+  setAccentPreset: (accentPreset) => {
+    localStorage.setItem('peloro_accent_preset', accentPreset);
+    set({ accentPreset });
   },
   setWallpaper: (wallpaper) => {
     localStorage.setItem('peloro_wallpaper', wallpaper);

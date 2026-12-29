@@ -13,11 +13,13 @@ import {
   Plus,
   Send,
   Smile,
+  Sparkles,
   Square,
   Trash2,
   X,
 } from 'lucide-react';
-import { Chat, CustomSticker } from '../types';
+import { Chat, CustomSticker, MessageEffectType } from '../types';
+import { EFFECT_OPTIONS } from './MessageEffectsOverlay';
 import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
 import { api } from '../lib/api';
@@ -60,6 +62,8 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   const [customStickers, setCustomStickers] = useState<CustomSticker[]>([]);
   const [uploadingSticker, setUploadingSticker] = useState(false);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [showEffectPicker, setShowEffectPicker] = useState(false);
+  const [selectedEffect, setSelectedEffect] = useState<MessageEffectType | null>(null);
   const [showVideoNoteModal, setShowVideoNoteModal] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [slowWaitSec, setSlowWaitSec] = useState(0);
@@ -253,10 +257,15 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     emitActivity('idle');
     sounds.playSendClick();
 
+    const effectToSend = selectedEffect;
+    setSelectedEffect(null);
+    setShowEffectPicker(false);
+
     try {
       await api.post(`/api/chats/${chat.id}/messages`, {
         type: 'text',
         content: trimmed,
+        metadata: effectToSend ? { effect: effectToSend } : {},
         replyToId: replyToMessage?.id || '',
       });
       setReplyTo(null);
@@ -989,6 +998,55 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
           </div>
         )}
 
+        {/* Message Effects Popover */}
+        {showEffectPicker && (
+          <>
+            <div style={{ position: 'fixed', inset: 0, zIndex: 49 }} onClick={() => setShowEffectPicker(false)} />
+            <div
+              className="popover-menu"
+              style={{
+                position: 'absolute',
+                bottom: 'calc(100% + 10px)',
+                insetInlineEnd: 60,
+                zIndex: 50,
+                minWidth: 205,
+              }}
+            >
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', padding: '4px 10px 6px' }}>
+                ✨ {t(lang, 'messageEffect')}
+              </div>
+              {EFFECT_OPTIONS.map((ef) => (
+                <button
+                  key={ef.id}
+                  type="button"
+                  className="popover-item"
+                  style={selectedEffect === ef.id ? { background: 'var(--bg-hover)', color: 'var(--accent-bright)' } : undefined}
+                  onClick={() => {
+                    setSelectedEffect(ef.id);
+                    setShowEffectPicker(false);
+                  }}
+                >
+                  <span style={{ fontSize: 18 }}>{ef.icon}</span>
+                  <span>{lang === 'fa' ? ef.fa : ef.en}</span>
+                </button>
+              ))}
+              {selectedEffect && (
+                <button
+                  type="button"
+                  className="popover-item danger"
+                  onClick={() => {
+                    setSelectedEffect(null);
+                    setShowEffectPicker(false);
+                  }}
+                >
+                  <X size={15} />
+                  {t(lang, 'noEffect')}
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
         {/* Attach Popover */}
         {showAttachMenu && (
           <>
@@ -1262,12 +1320,34 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
                 }}
               />
 
+              {text.trim() && !editingMessage && (
+                <button
+                  type="button"
+                  className={`icon-btn ${selectedEffect || showEffectPicker ? 'accent' : ''}`}
+                  onClick={() => {
+                    setShowEffectPicker((v) => !v);
+                    setShowAttachMenu(false);
+                    setShowEmojiPicker(false);
+                  }}
+                  title={t(lang, 'messageEffect')}
+                >
+                  {selectedEffect ? (
+                    <span style={{ fontSize: 17 }}>
+                      {EFFECT_OPTIONS.find((e) => e.id === selectedEffect)?.icon || '✨'}
+                    </span>
+                  ) : (
+                    <Sparkles size={19} />
+                  )}
+                </button>
+              )}
+
               <button
                 type="button"
                 className="icon-btn"
                 onClick={() => {
                   setShowAttachMenu((v) => !v);
                   setShowEmojiPicker(false);
+                  setShowEffectPicker(false);
                 }}
                 title="Attach"
               >

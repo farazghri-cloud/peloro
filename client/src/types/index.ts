@@ -211,6 +211,19 @@ export interface StoryGroup {
   latestAt: number;
 }
 
+export type MessageEffectType = 'confetti' | 'hearts' | 'fire' | 'sparkles' | 'thumbs';
+export type AccentPreset = 'blue' | 'purple' | 'green' | 'orange' | 'pink' | 'red' | 'teal';
+
+export interface QrModalData {
+  title: string;
+  subtitle: string;
+  url: string;
+  avatarName: string;
+  avatarUrl?: string;
+  avatarColor?: string;
+  type?: 'private' | 'group' | 'channel';
+}
+
 export type ThemeMode = 'night' | 'day' | 'tinted' | 'midnight';
 export type WallpaperStyle = 'doodle' | 'gradient' | 'minimal' | 'ocean';
 export type LangCode = 'fa' | 'en';

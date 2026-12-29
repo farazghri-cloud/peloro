@@ -11,6 +11,8 @@ import { CallOverlay } from './components/CallOverlay';
 import { Modals } from './components/Modals';
 import { FoldersModal } from './components/FoldersModal';
 import { CommentsModal } from './components/CommentsModal';
+import { QrCodeModal } from './components/QrCodeModal';
+import { MessageEffectsOverlay } from './components/MessageEffectsOverlay';
 import { AdminPanel } from './components/AdminPanel';
 import { IosInstallBanner, PermissionsModal } from './components/PermissionsModal';
 
@@ -20,6 +22,7 @@ export const App: React.FC = () => {
     authChecked,
     initAuth,
     theme,
+    accentPreset,
     fontSize,
     lang,
     mobileView,
@@ -30,6 +33,7 @@ export const App: React.FC = () => {
     onChatRead,
     onPresence,
     onUserStatusEmoji,
+    onUserAvatarColor,
     fetchStories,
     onActivity,
     upsertChat,
@@ -45,6 +49,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('data-accent', accentPreset);
     document.documentElement.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
     document.documentElement.setAttribute('lang', lang);
     const themeColors: Record<string, string> = {
@@ -57,7 +62,7 @@ export const App: React.FC = () => {
     if (metaTheme) {
       metaTheme.setAttribute('content', themeColors[theme] || '#17212b');
     }
-  }, [theme, lang]);
+  }, [theme, accentPreset, lang]);
 
   useEffect(() => {
     document.documentElement.style.setProperty('--msg-font-size', `${fontSize}px`);
@@ -106,6 +111,7 @@ export const App: React.FC = () => {
     const handleChatRead = (d: any) => onChatRead(d.chatId, d.userId);
     const handlePresence = (d: any) => onPresence(d.userId, d.isOnline, d.lastSeen);
     const handleUserStatus = (d: any) => onUserStatusEmoji(d.userId, d.statusEmoji || '');
+    const handleUserAvatarColor = (d: any) => onUserAvatarColor(d.userId, d.avatarColor || '#65aadd');
     const handleStoriesUpdated = () => fetchStories();
     const handleActivity = (d: any) => onActivity(d.chatId, d.userId, d.displayName, d.activity);
 
@@ -168,6 +174,7 @@ export const App: React.FC = () => {
     sock.on('chat:read', handleChatRead);
     sock.on('user:presence', handlePresence);
     sock.on('user:status', handleUserStatus);
+    sock.on('user:avatar_color', handleUserAvatarColor);
     sock.on('stories:updated', handleStoriesUpdated);
     sock.on('chat:activity', handleActivity);
     sock.on('call:ringing', handleCallRinging);
@@ -186,6 +193,7 @@ export const App: React.FC = () => {
       sock.off('chat:read', handleChatRead);
       sock.off('user:presence', handlePresence);
       sock.off('user:status', handleUserStatus);
+      sock.off('user:avatar_color', handleUserAvatarColor);
       sock.off('stories:updated', handleStoriesUpdated);
       sock.off('chat:activity', handleActivity);
       sock.off('call:ringing', handleCallRinging);
@@ -225,6 +233,8 @@ export const App: React.FC = () => {
       <Modals />
       <FoldersModal />
       <CommentsModal />
+      <QrCodeModal />
+      <MessageEffectsOverlay />
       <AdminPanel />
       <PermissionsModal />
       <IosInstallBanner />

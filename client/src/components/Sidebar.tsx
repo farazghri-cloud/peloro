@@ -10,6 +10,7 @@ import {
   PenSquare,
   Phone,
   Plus,
+  QrCode,
   Search,
   Settings,
   Shield,
@@ -38,6 +39,7 @@ export const Sidebar: React.FC = () => {
     folderTab,
     setFolderTab,
     setActiveModal,
+    setQrModalData,
     theme,
     setTheme,
     lang,
@@ -366,14 +368,37 @@ export const Sidebar: React.FC = () => {
                   color={user?.avatarColor}
                   size={56}
                 />
-                <button
-                  className="icon-btn"
-                  style={{ color: '#fff' }}
-                  onClick={() => setTheme(theme === 'day' ? 'night' : 'day')}
-                  title={t(lang, 'nightMode')}
-                >
-                  {theme === 'day' ? <Moon size={20} /> : <Sun size={20} />}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  {user && (
+                    <button
+                      className="icon-btn"
+                      style={{ color: '#fff' }}
+                      onClick={() => {
+                        setDrawerOpen(false);
+                        setQrModalData({
+                          title: user.displayName,
+                          subtitle: `@${user.username}`,
+                          url: `${window.location.origin}/?u=${encodeURIComponent(user.username)}`,
+                          avatarName: user.displayName,
+                          avatarUrl: user.avatarUrl,
+                          avatarColor: user.avatarColor,
+                          type: 'private',
+                        });
+                      }}
+                      title={t(lang, 'qrCode')}
+                    >
+                      <QrCode size={19} />
+                    </button>
+                  )}
+                  <button
+                    className="icon-btn"
+                    style={{ color: '#fff' }}
+                    onClick={() => setTheme(theme === 'day' ? 'night' : 'day')}
+                    title={t(lang, 'nightMode')}
+                  >
+                    {theme === 'day' ? <Moon size={20} /> : <Sun size={20} />}
+                  </button>
+                </div>
               </div>
               <div style={{ fontWeight: 700, fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span>{user?.displayName}</span>

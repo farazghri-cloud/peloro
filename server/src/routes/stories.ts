@@ -2,7 +2,8 @@ import { Router, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
-import { getSocketServer } from '../services/chatHelper';
+import { emitToUser, formatChatForUser, formatMessage, getSocketServer } from '../services/chatHelper';
+import { sendMessagePushNotifications } from '../services/pushService';
 
 const router = Router();
 router.use(authMiddleware);
@@ -169,6 +170,123 @@ router.get('/:id/viewers', (req: AuthRequest, res: Response) => {
       viewedAt: r.viewed_at,
     })),
   });
+});
+
+router.post('/:id/reply', (req: AuthRequest, res: Response) => {
+  const id = String(req.params.id);
+  const text = String(req.body.text || '').trim().slice(0, 1000);
+  if (!text) {
+    res.status(400).json({ error: 'Reply text is required' });
+    return;
+  }
+
+  const story = queryOne<any>('SELECT * FROM stories WHERE id = ? AND expires_at > ?', id, Date.now());
+  if (!story) {
+    res.status(404).json({ error: 'Story not found or expired' });
+    return;
+  }
+
+  const ownerId = String(story.user_id);
+  if (ownerId === req.userId) {
+    res.status(400).json({ error: 'Cannot reply to your own story' });
+    return;
+  }
+
+  const blocked = queryOne(
+    'SELECT 1 FROM blocked_users WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)',
+    ownerId,
+    req.userId,
+    req.userId,
+    ownerId
+  );
+  if (blocked) {
+    res.status(403).json({ error: 'Cannot reply to this user' });
+    return;
+  }
+
+  // Find or create private chat with story owner
+  let dm = queryOne<{ id: string }>(
+    `SELECT c.id FROM chats c
+     JOIN chat_members m1 ON m1.chat_id = c.id AND m1.user_id = ?
+     JOIN chat_members m2 ON m2.chat_id = c.id AND m2.user_id = ?
+     WHERE c.type = 'private' LIMIT 1`,
+    req.userId,
+    ownerId
+  );
+
+  const now = Date.now();
+  let createdNewChat = false;
+  let chatId: string;
+  if (dm) {
+    chatId = dm.id;
+    runQuery('UPDATE chat_members SET hidden = 0 WHERE chat_id = ?', chatId);
+  } else {
+    chatId = uuidv4();
+    createdNewChat = true;
+    runQuery(
+      `INSERT INTO chats (id, type, title, created_at, updated_at) VALUES (?, 'private', '', ?, ?)`,
+      chatId,
+      now,
+      now
+    );
+    runQuery(
+      `INSERT INTO chat_members (chat_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)`,
+      chatId,
+      req.userId,
+      now
+    );
+    runQuery(
+      `INSERT INTO chat_members (chat_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)`,
+      chatId,
+      ownerId,
+      now
+    );
+  }
+
+  const msgId = uuidv4();
+  const metadata = JSON.stringify({
+    storyReply: {
+      storyId: story.id,
+      mediaType: story.media_type,
+      mediaUrl: story.media_url || '',
+      caption: story.caption || '',
+      bgColor: story.bg_color || '',
+    },
+    ...(req.body.effect ? { effect: String(req.body.effect) } : {}),
+  });
+
+  runQuery(
+    `INSERT INTO messages (id, chat_id, sender_id, type, content, metadata, created_at, updated_at)
+     VALUES (?, ?, ?, 'text', ?, ?, ?, ?)`,
+    msgId,
+    chatId,
+    req.userId,
+    text,
+    metadata,
+    now,
+    now
+  );
+  runQuery('UPDATE chats SET updated_at = ? WHERE id = ?', now, chatId);
+  runQuery(
+    'UPDATE chat_members SET last_read_message_id = ?, unread_mark = 0 WHERE chat_id = ? AND user_id = ?',
+    msgId,
+    chatId,
+    req.userId
+  );
+
+  const row = queryOne('SELECT * FROM messages WHERE id = ?', msgId);
+  const formattedMe = formatMessage(row, req.userId);
+  const formattedOwner = formatMessage(row, ownerId);
+
+  if (createdNewChat) {
+    emitToUser(req.userId!, 'chat:new', formatChatForUser(chatId, req.userId!));
+    emitToUser(ownerId, 'chat:new', formatChatForUser(chatId, ownerId));
+  }
+  emitToUser(req.userId!, 'message:new', formattedMe);
+  emitToUser(ownerId, 'message:new', formattedOwner);
+  sendMessagePushNotifications(chatId, req.userId, formattedMe);
+
+  res.status(201).json({ chatId, message: formattedMe });
 });
 
 router.delete('/:id', (req: AuthRequest, res: Response) => {

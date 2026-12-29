@@ -18,7 +18,7 @@ const STORY_BG_PRESETS = [
 ];
 
 export const StoriesBar: React.FC = () => {
-  const { user, storyGroups, fetchStories, lang, showToast } = useStore();
+  const { user, storyGroups, fetchStories, triggerEffect, lang, showToast } = useStore();
 
   // Story Viewer state
   const [viewerGroupIdx, setViewerGroupIdx] = useState<number | null>(null);
@@ -26,6 +26,9 @@ export const StoriesBar: React.FC = () => {
   const [progress, setProgress] = useState(0);
   const [viewersOpen, setViewersOpen] = useState(false);
   const [viewers, setViewers] = useState<Array<User & { viewedAt: number }>>([]);
+  const [replyText, setReplyText] = useState('');
+  const [replyFocused, setReplyFocused] = useState(false);
+  const [sendingReply, setSendingReply] = useState(false);
 
   // Create Story Modal state
   const [createOpen, setCreateOpen] = useState(false);
@@ -108,9 +111,9 @@ export const StoriesBar: React.FC = () => {
     }
   }, [activeStory?.id, user?.id]);
 
-  // Auto-advance progress bar for image/text stories (paused while viewing viewers sheet)
+  // Auto-advance progress bar for image/text stories (paused while viewing viewers sheet or replying)
   useEffect(() => {
-    if (!activeStory || viewersOpen) return;
+    if (!activeStory || viewersOpen || replyFocused || replyText.trim()) return;
     if (activeStory.mediaType === 'video') return;
     const durationMs = 6000;
     const start = Date.now();
@@ -123,7 +126,26 @@ export const StoriesBar: React.FC = () => {
       }
     }, 60);
     return () => clearInterval(timer);
-  }, [activeStory?.id, viewerGroupIdx, viewerStoryIdx, viewersOpen]);
+  }, [activeStory?.id, viewerGroupIdx, viewerStoryIdx, viewersOpen, replyFocused, Boolean(replyText.trim())]);
+
+  const sendStoryReply = async (textToSend: string, effect?: 'hearts' | 'fire' | 'confetti') => {
+    if (!activeStory || !textToSend.trim() || sendingReply) return;
+    setSendingReply(true);
+    try {
+      await api.post(`/api/stories/${activeStory.id}/reply`, {
+        text: textToSend.trim(),
+        ...(effect ? { effect } : {}),
+      });
+      setReplyText('');
+      setReplyFocused(false);
+      if (effect) triggerEffect(effect);
+      showToast(t(lang, 'storyReplySent'));
+    } catch (err: any) {
+      showToast(err.message);
+    } finally {
+      setSendingReply(false);
+    }
+  };
 
   const openViewersList = async () => {
     if (!activeStory) return;
@@ -478,14 +500,78 @@ export const StoriesBar: React.FC = () => {
               )}
             </div>
 
-            {/* Owner Viewers Footer */}
-            {activeStory.userId === user.id && (
+            {/* Owner Viewers Footer OR Peer Reply & Quick Reaction Bar */}
+            {activeStory.userId === user.id ? (
               <div className="story-viewer-footer">
                 <button type="button" className="btn-secondary" style={{ borderRadius: 20, padding: '6px 14px', fontSize: 13 }} onClick={openViewersList}>
                   <Eye size={15} />
                   {activeStory.viewsCount} {t(lang, 'storyViewers')}
                 </button>
               </div>
+            ) : (
+              <form
+                className="story-viewer-footer"
+                style={{ gap: 6, alignItems: 'center' }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  sendStoryReply(replyText);
+                }}
+              >
+                <input
+                  className="field-input"
+                  style={{
+                    flex: 1,
+                    background: 'rgba(255,255,255,0.14)',
+                    borderColor: 'rgba(255,255,255,0.2)',
+                    color: '#fff',
+                    borderRadius: 20,
+                    padding: '8px 13px',
+                    fontSize: 14,
+                  }}
+                  placeholder={t(lang, 'replyToStory')}
+                  value={replyText}
+                  onFocus={() => setReplyFocused(true)}
+                  onBlur={() => setReplyFocused(false)}
+                  onChange={(e) => setReplyText(e.target.value)}
+                />
+                {replyText.trim() ? (
+                  <button
+                    type="submit"
+                    className="btn-primary"
+                    style={{ borderRadius: '50%', width: 38, height: 38, padding: 0, flexShrink: 0 }}
+                    disabled={sendingReply}
+                  >
+                    <Send size={16} />
+                  </button>
+                ) : (
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <button
+                      type="button"
+                      style={{ fontSize: 21, padding: '4px 5px' }}
+                      disabled={sendingReply}
+                      onClick={() => sendStoryReply('❤️', 'hearts')}
+                    >
+                      ❤️
+                    </button>
+                    <button
+                      type="button"
+                      style={{ fontSize: 21, padding: '4px 5px' }}
+                      disabled={sendingReply}
+                      onClick={() => sendStoryReply('🔥', 'fire')}
+                    >
+                      🔥
+                    </button>
+                    <button
+                      type="button"
+                      style={{ fontSize: 21, padding: '4px 5px' }}
+                      disabled={sendingReply}
+                      onClick={() => sendStoryReply('🎉', 'confetti')}
+                    >
+                      🎉
+                    </button>
+                  </div>
+                )}
+              </form>
             )}
 
             {/* Viewers Drawer Sheet */}

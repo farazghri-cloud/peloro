@@ -18,7 +18,7 @@ import {
   Trash2,
   Video,
 } from 'lucide-react';
-import { Chat, Message } from '../types';
+import { Chat, Message, MessageEffectType } from '../types';
 import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
 import { formatDuration, formatFileSize, formatTime } from '../lib/format';
@@ -106,6 +106,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     setEditingMessage,
     setForwardMessage,
     setCommentsMessage,
+    triggerEffect,
     setLightboxUrl,
     setViewOnceMedia,
     showToast,
@@ -413,6 +414,62 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             </div>
           )}
 
+          {message.metadata?.storyReply && !isTransparent && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                background: 'rgba(135, 116, 225, 0.16)',
+                borderInlineStart: '3px solid #8774e1',
+                borderRadius: 7,
+                padding: '5px 8px',
+                marginBottom: 6,
+                fontSize: 12,
+              }}
+            >
+              {message.metadata.storyReply.mediaType === 'image' && message.metadata.storyReply.mediaUrl ? (
+                <img
+                  src={message.metadata.storyReply.mediaUrl}
+                  alt=""
+                  style={{ width: 32, height: 42, objectFit: 'cover', borderRadius: 5, flexShrink: 0 }}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: 32,
+                    height: 42,
+                    borderRadius: 5,
+                    background: message.metadata.storyReply.bgColor || 'linear-gradient(135deg,#37aee2,#8774e1)',
+                    flexShrink: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 14,
+                  }}
+                >
+                  ✨
+                </div>
+              )}
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, color: 'var(--accent-bright)' }}>{t(lang, 'repliedToStory')}</div>
+                {message.metadata.storyReply.caption && (
+                  <div
+                    style={{
+                      color: 'var(--text-secondary)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      maxWidth: 220,
+                    }}
+                  >
+                    {message.metadata.storyReply.caption}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Media & Body by Type */}
           {(message.type === 'image' || message.type === 'video') && message.metadata?.viewOnce ? (
             <div
@@ -691,6 +748,27 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 : undefined
             }
           >
+            {message.metadata?.effect && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerEffect(message.metadata.effect as MessageEffectType);
+                }}
+                title={t(lang, 'messageEffect')}
+                style={{ fontSize: 13, lineHeight: 1, padding: '0 2px' }}
+              >
+                {message.metadata.effect === 'hearts'
+                  ? '❤️'
+                  : message.metadata.effect === 'fire'
+                    ? '🔥'
+                    : message.metadata.effect === 'sparkles'
+                      ? '✨'
+                      : message.metadata.effect === 'thumbs'
+                        ? '👍'
+                        : '🎉'}
+              </button>
+            )}
             {message.isPinned && <Pin size={11} />}
             {chat.type === 'channel' && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>

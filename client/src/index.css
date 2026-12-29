@@ -134,6 +134,85 @@
   --doodle-opacity: 0.04;
 }
 
+/* Custom Accent & Bubble Color Presets (#3) */
+[data-accent='purple'] {
+  --accent: #8774e1;
+  --accent-bright: #8774e1;
+  --accent-hover: #7460d4;
+  --badge-unread: #8774e1;
+  --bg-active: #5a46b8;
+  --bg-bubble-out: #4a3a9c;
+}
+[data-theme='day'][data-accent='purple'] {
+  --bg-active: #8774e1;
+  --bg-bubble-out: #efe9ff;
+}
+
+[data-accent='green'] {
+  --accent: #2ecc71;
+  --accent-bright: #2ecc71;
+  --accent-hover: #25b361;
+  --badge-unread: #2ecc71;
+  --bg-active: #1f6b47;
+  --bg-bubble-out: #1c5e3f;
+}
+[data-theme='day'][data-accent='green'] {
+  --bg-active: #2ecc71;
+  --bg-bubble-out: #e3fceb;
+}
+
+[data-accent='orange'] {
+  --accent: #f39c12;
+  --accent-bright: #f39c12;
+  --accent-hover: #db890a;
+  --badge-unread: #f39c12;
+  --bg-active: #8a5314;
+  --bg-bubble-out: #784710;
+}
+[data-theme='day'][data-accent='orange'] {
+  --bg-active: #f39c12;
+  --bg-bubble-out: #fff3de;
+}
+
+[data-accent='pink'] {
+  --accent: #ee5a9c;
+  --accent-bright: #ee5a9c;
+  --accent-hover: #d94688;
+  --badge-unread: #ee5a9c;
+  --bg-active: #802953;
+  --bg-bubble-out: #6e2247;
+}
+[data-theme='day'][data-accent='pink'] {
+  --bg-active: #ee5a9c;
+  --bg-bubble-out: #ffe6f2;
+}
+
+[data-accent='red'] {
+  --accent: #e53935;
+  --accent-bright: #e53935;
+  --accent-hover: #cc2b27;
+  --badge-unread: #e53935;
+  --bg-active: #7d2222;
+  --bg-bubble-out: #6b1d1d;
+}
+[data-theme='day'][data-accent='red'] {
+  --bg-active: #e53935;
+  --bg-bubble-out: #ffe5e5;
+}
+
+[data-accent='teal'] {
+  --accent: #00acc1;
+  --accent-bright: #00acc1;
+  --accent-hover: #0095a8;
+  --badge-unread: #00acc1;
+  --bg-active: #145e6b;
+  --bg-bubble-out: #12525e;
+}
+[data-theme='day'][data-accent='teal'] {
+  --bg-active: #00acc1;
+  --bg-bubble-out: #dff8fc;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -1910,6 +1989,70 @@ a:hover {
 @keyframes fadeScale {
   from { opacity: 0; transform: scale(0.95); }
   to { opacity: 1; transform: scale(1); }
+}
+
+/* Message Effects Overlay (#1) */
+.msg-effects-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 800;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.msg-effect-particle {
+  position: absolute;
+  user-select: none;
+  will-change: transform, opacity;
+  opacity: 0;
+}
+
+.msg-effect-particle.fall {
+  top: -40px;
+  animation-name: effectFall;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-fill-mode: forwards;
+}
+
+.msg-effect-particle.rise {
+  bottom: -40px;
+  animation-name: effectRise;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-fill-mode: forwards;
+}
+
+@keyframes effectFall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.7);
+  }
+  12% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift-x, 30px), 92vh, 0) rotate(320deg) scale(1.1);
+  }
+}
+
+@keyframes effectRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.6);
+  }
+  15% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift-x, 24px), -88vh, 0) scale(1.25);
+  }
 }
 
 /* Responsive Mobile & iPhone Standalone PWA Layout */

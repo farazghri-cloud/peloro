@@ -11,6 +11,7 @@ import {
   Globe,
   Lock,
   LogOut,
+  QrCode,
   RefreshCw,
   Search,
   Shield,
@@ -38,6 +39,7 @@ export const RightDrawer: React.FC = () => {
     upsertChat,
     removeChat,
     setLightboxUrl,
+    setQrModalData,
     lang,
     showToast,
   } = useStore();
@@ -308,6 +310,30 @@ export const RightDrawer: React.FC = () => {
       <div className="modal-header">
         <span>{t(lang, 'info')}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          {((chat.type === 'private' && chat.username && !chat.isDeletedAccount) ||
+            (isGroupOrChannel && (chat.username || chat.inviteCode))) && (
+            <button
+              className="icon-btn accent"
+              onClick={() => {
+                const isPriv = chat.type === 'private';
+                const code = chat.username || chat.inviteCode;
+                setQrModalData({
+                  title: chat.title,
+                  subtitle: chat.username ? `@${chat.username}` : chat.inviteCode,
+                  url: isPriv
+                    ? `${window.location.origin}/?u=${encodeURIComponent(chat.username)}`
+                    : `${window.location.origin}/?join=${encodeURIComponent(code)}`,
+                  avatarName: chat.title,
+                  avatarUrl: chat.avatarUrl,
+                  avatarColor: chat.avatarColor,
+                  type: chat.type === 'group' ? 'group' : chat.type === 'channel' ? 'channel' : 'private',
+                });
+              }}
+              title={t(lang, 'qrCode')}
+            >
+              <QrCode size={18} />
+            </button>
+          )}
           {canManage && !editingInfo && (
             <button className="icon-btn accent" onClick={openEditInfo} title={t(lang, 'editInfo')}>
               <Edit3 size={18} />
