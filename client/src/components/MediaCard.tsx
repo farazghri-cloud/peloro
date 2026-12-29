@@ -3,22 +3,92 @@ import { ArrowDown, Check, FileText, Film, Image as ImageIcon, X } from 'lucide-
 import { formatFileSize } from '../lib/format';
 import { useStore } from '../store/useStore';
 
-// In-memory cache of downloaded Blob URLs so media stays ready inside Peloro
-const downloadedBlobCache = new Map<string, { url: string; blob: Blob }>();
+const MEDIA_CACHE_NAME = 'peloro-media-cache-v1';
+const DOWNLOADED_INDEX_KEY = 'peloro_downloaded_media_v1';
+
+// In-memory Blob URL cache keyed by mediaUrl (src), NOT messageId!
+// Because the server deduplicates uploads by SHA-256, identical files (forwarded OR re-uploaded)
+// share the exact same src and open instantaneously without re-downloading.
+const memoryBlobCache = new Map<string, { url: string; blob: Blob }>();
+
+function loadDownloadedIndex(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DOWNLOADED_INDEX_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+const downloadedIndex = loadDownloadedIndex();
+
+function markUrlDownloaded(src: string) {
+  if (!src) return;
+  if (!downloadedIndex.has(src)) {
+    downloadedIndex.add(src);
+    try {
+      const list = Array.from(downloadedIndex).slice(-500);
+      localStorage.setItem(DOWNLOADED_INDEX_KEY, JSON.stringify(list));
+    } catch {
+      // ignore quota errors
+    }
+  }
+}
+
+function isUrlDownloaded(src: string): boolean {
+  return Boolean(src && (memoryBlobCache.has(src) || downloadedIndex.has(src)));
+}
+
+async function storeInPersistentCache(src: string, blob: Blob) {
+  markUrlDownloaded(src);
+  if (typeof caches === 'undefined') return;
+  try {
+    const cache = await caches.open(MEDIA_CACHE_NAME);
+    const resp = new Response(blob, {
+      headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+    });
+    await cache.put(src, resp);
+  } catch {
+    // ignore cache quota errors
+  }
+}
+
+async function readFromPersistentCache(src: string): Promise<{ url: string; blob: Blob } | null> {
+  const mem = memoryBlobCache.get(src);
+  if (mem) return mem;
+  if (typeof caches === 'undefined') return null;
+  try {
+    const cache = await caches.open(MEDIA_CACHE_NAME);
+    const match = await cache.match(src);
+    if (!match) return null;
+    const blob = await match.blob();
+    const url = URL.createObjectURL(blob);
+    const entry = { url, blob };
+    memoryBlobCache.set(src, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Safely saves/shares a downloaded blob without ever navigating the iOS PWA away from Peloro.
  */
-export async function saveMediaSafely(url: string, fileName: string, cachedBlob?: Blob) {
+export async function saveMediaSafely(src: string, fileName: string, cachedBlob?: Blob) {
   try {
-    let blob = cachedBlob;
+    let blob = cachedBlob || memoryBlobCache.get(src)?.blob;
     if (!blob) {
-      const res = await fetch(url);
+      const fromCache = await readFromPersistentCache(src);
+      blob = fromCache?.blob;
+    }
+    if (!blob) {
+      const res = await fetch(src);
       blob = await res.blob();
     }
     const file = new File([blob], fileName || 'peloro-file', { type: blob.type || 'application/octet-stream' });
 
-    // On iPhone/Android mobile, native Share Sheet lets users "Save Video / Save Image / Save to Files" without leaving PWA
     if (
       typeof navigator !== 'undefined' &&
       navigator.canShare &&
@@ -28,7 +98,6 @@ export async function saveMediaSafely(url: string, fileName: string, cachedBlob?
       return;
     }
 
-    // Desktop / fallback blob download
     const objUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = objUrl;
@@ -85,7 +154,6 @@ interface MediaCardProps {
 }
 
 export const MediaCard: React.FC<MediaCardProps> = ({
-  messageId,
   type,
   src,
   fileName,
@@ -96,27 +164,46 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   const { lang, autoDownloadPhotos, autoDownloadVideos } = useStore();
   const isFa = lang === 'fa';
 
-  const cached = downloadedBlobCache.get(messageId);
-  const shouldAutoLoad =
+  const alreadyDownloaded = isUrlDownloaded(src);
+  const shouldOpenImmediately =
     isMine ||
-    Boolean(cached) ||
+    alreadyDownloaded ||
     (type === 'image' && autoDownloadPhotos) ||
     (type === 'video' && autoDownloadVideos);
 
   const [status, setStatus] = useState<'idle' | 'downloading' | 'ready'>(
-    shouldAutoLoad ? 'ready' : 'idle'
+    shouldOpenImmediately ? 'ready' : 'idle'
   );
-  const [mediaUrl, setMediaUrl] = useState<string>(cached?.url || (shouldAutoLoad ? src : ''));
+  const [mediaUrl, setMediaUrl] = useState<string>(
+    memoryBlobCache.get(src)?.url || (shouldOpenImmediately ? src : '')
+  );
   const [loadedBytes, setLoadedBytes] = useState(0);
   const [totalBytes, setTotalBytes] = useState(fileSize || 0);
   const abortFnRef = useRef<(() => void) | null>(null);
 
+  // If this file was sent by me, remember its URL so forwards/re-sends open instantly too
   useEffect(() => {
-    if (shouldAutoLoad && status === 'idle') {
-      setMediaUrl(downloadedBlobCache.get(messageId)?.url || src);
-      setStatus('ready');
+    if (isMine && src) {
+      markUrlDownloaded(src);
     }
-  }, [shouldAutoLoad]);
+  }, [isMine, src]);
+
+  // Hydrate from persistent Cache API when already downloaded so zero network is used
+  useEffect(() => {
+    if (!shouldOpenImmediately || !src) return;
+    setStatus('ready');
+    let cancelled = false;
+    readFromPersistentCache(src).then((entry) => {
+      if (!cancelled && entry) {
+        setMediaUrl(entry.url);
+      } else if (!cancelled) {
+        setMediaUrl(src);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldOpenImmediately, src]);
 
   useEffect(() => {
     return () => {
@@ -134,6 +221,14 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       return;
     }
 
+    // Check local persistent cache first just in case another chat just downloaded it
+    const existing = await readFromPersistentCache(src);
+    if (existing) {
+      setMediaUrl(existing.url);
+      setStatus('ready');
+      return;
+    }
+
     setStatus('downloading');
     setLoadedBytes(0);
     setTotalBytes(fileSize || 0);
@@ -147,13 +242,15 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     try {
       const blob = await promise;
       const objUrl = URL.createObjectURL(blob);
-      downloadedBlobCache.set(messageId, { url: objUrl, blob });
+      memoryBlobCache.set(src, { url: objUrl, blob });
+      await storeInPersistentCache(src, blob);
       setMediaUrl(objUrl);
       setStatus('ready');
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         setStatus('idle');
       } else {
+        markUrlDownloaded(src);
         setMediaUrl(src);
         setStatus('ready');
       }
@@ -230,7 +327,6 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     );
   }
 
-  // Downloaded & Ready — clean inline viewer inside Peloro with ZERO size overlay!
   const resolvedUrl = mediaUrl || src;
 
   if (type === 'image') {
@@ -276,7 +372,6 @@ interface FileCardProps {
 }
 
 export const FileCard: React.FC<FileCardProps> = ({
-  messageId,
   src,
   fileName,
   fileSize,
@@ -285,13 +380,16 @@ export const FileCard: React.FC<FileCardProps> = ({
   const { lang } = useStore();
   const isFa = lang === 'fa';
 
-  const cached = downloadedBlobCache.get(messageId);
   const [status, setStatus] = useState<'idle' | 'downloading' | 'ready'>(
-    cached ? 'ready' : 'idle'
+    isMine || isUrlDownloaded(src) ? 'ready' : 'idle'
   );
   const [loadedBytes, setLoadedBytes] = useState(0);
   const [totalBytes, setTotalBytes] = useState(fileSize || 0);
   const abortFnRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (isMine && src) markUrlDownloaded(src);
+  }, [isMine, src]);
 
   useEffect(() => {
     return () => {
@@ -311,8 +409,14 @@ export const FileCard: React.FC<FileCardProps> = ({
     }
 
     if (status === 'ready') {
-      const entry = downloadedBlobCache.get(messageId);
+      const entry = await readFromPersistentCache(src);
       await saveMediaSafely(entry?.url || src, fileName, entry?.blob);
+      return;
+    }
+
+    const existing = await readFromPersistentCache(src);
+    if (existing) {
+      setStatus('ready');
       return;
     }
 
@@ -329,14 +433,11 @@ export const FileCard: React.FC<FileCardProps> = ({
     try {
       const blob = await promise;
       const objUrl = URL.createObjectURL(blob);
-      downloadedBlobCache.set(messageId, { url: objUrl, blob });
+      memoryBlobCache.set(src, { url: objUrl, blob });
+      await storeInPersistentCache(src, blob);
       setStatus('ready');
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        setStatus('idle');
-      } else {
-        setStatus('idle');
-      }
+    } catch {
+      setStatus('idle');
     } finally {
       abortFnRef.current = null;
     }
@@ -406,7 +507,7 @@ export const FileCard: React.FC<FileCardProps> = ({
 
         {status === 'downloading' ? (
           <X size={19} />
-        ) : status === 'ready' || isMine ? (
+        ) : status === 'ready' ? (
           <FileText size={20} />
         ) : (
           <ArrowDown size={21} />
