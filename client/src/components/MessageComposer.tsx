@@ -52,6 +52,8 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   const [liveBars, setLiveBars] = useState<number[]>(Array(20).fill(18));
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const emojiPickerRef = useRef<HTMLDivElement | null>(null);
+  const emojiBtnRef = useRef<HTMLButtonElement | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
@@ -78,6 +80,27 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     setShowEmojiPicker(false);
     setShowAttachMenu(false);
   }, [chat.id]);
+
+  // Close emoji/sticker picker on outside tap/click or Escape
+  useEffect(() => {
+    if (!showEmojiPicker) return;
+    const handleOutside = (e: PointerEvent | MouseEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (emojiPickerRef.current?.contains(target)) return;
+      if (emojiBtnRef.current?.contains(target)) return;
+      setShowEmojiPicker(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowEmojiPicker(false);
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [showEmojiPicker]);
 
   const emitActivity = (activity: 'typing' | 'recording_voice' | 'recording_video' | 'idle') => {
     getSocket()?.emit('chat:activity', { chatId: chat.id, activity });
@@ -376,6 +399,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
         {/* Emoji & Sticker Picker */}
         {showEmojiPicker && (
           <div
+            ref={emojiPickerRef}
             style={{
               position: 'absolute',
               bottom: 'calc(100% + 10px)',
@@ -393,7 +417,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
               zIndex: 50,
             }}
           >
-            <div style={{ display: 'flex', borderBottom: '1px solid var(--border-subtle)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)' }}>
               <button
                 style={{
                   flex: 1,
@@ -419,6 +443,15 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
                 onClick={() => setPickerTab('stickers')}
               >
                 ✨ {t(lang, 'sticker')}
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 34, height: 34, marginInlineEnd: 4 }}
+                onClick={() => setShowEmojiPicker(false)}
+                title={t(lang, 'cancel')}
+              >
+                <X size={17} />
               </button>
             </div>
 
@@ -655,8 +688,9 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
           ) : (
             <div className="composer-box">
               <button
+                ref={emojiBtnRef}
                 type="button"
-                className="icon-btn"
+                className={`icon-btn ${showEmojiPicker ? 'accent' : ''}`}
                 onClick={() => {
                   setShowEmojiPicker((v) => !v);
                   setShowAttachMenu(false);
@@ -672,6 +706,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
                 className="composer-textarea"
                 placeholder={uploading ? '...' : t(lang, 'writeMessage')}
                 value={text}
+                onFocus={() => setShowEmojiPicker(false)}
                 onChange={(e) => handleTextChange(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
