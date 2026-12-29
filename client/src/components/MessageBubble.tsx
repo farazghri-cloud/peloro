@@ -199,34 +199,36 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               : t(lang, 'incomingCall');
 
     return (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 195, padding: '2px 4px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 165, padding: '2px 2px' }}>
         <div
           style={{
-            width: 40,
-            height: 40,
+            width: 38,
+            height: 38,
             borderRadius: '50%',
             background: isMissed ? 'rgba(229,57,53,0.18)' : 'rgba(77,205,94,0.18)',
             color: isMissed ? '#ff6b6b' : '#4dcd5e',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
+            flexShrink: 0,
           }}
         >
-          {isMissed ? <PhoneMissed size={19} /> : isVideo ? <Video size={19} /> : <Phone size={19} />}
+          {isMissed ? <PhoneMissed size={18} /> : isVideo ? <Video size={18} /> : <Phone size={18} />}
         </div>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontWeight: 600, fontSize: 14 }}>{label}</div>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.3 }}>{label}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 1 }}>
             {meta.durationSeconds > 0 ? formatDuration(meta.durationSeconds) : isVideo ? t(lang, 'videoCall') : t(lang, 'voiceCall')}
           </div>
         </div>
         {onRedial && chat.type === 'private' && (
           <button
             className="icon-btn accent"
+            style={{ width: 34, height: 34 }}
             onClick={() => onRedial(isVideo ? 'video' : 'voice')}
             title={isVideo ? t(lang, 'videoCall') : t(lang, 'voiceCall')}
           >
-            {isVideo ? <Video size={18} /> : <Phone size={18} />}
+            {isVideo ? <Video size={17} /> : <Phone size={17} />}
           </button>
         )}
       </div>

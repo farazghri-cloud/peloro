@@ -138,22 +138,24 @@ export const Sidebar: React.FC = () => {
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
-        <button className="icon-btn" onClick={() => setDrawerOpen(true)} title="Menu">
-          <Menu size={22} />
-        </button>
+        <div className="sidebar-header-inner">
+          <button className="icon-btn" onClick={() => setDrawerOpen(true)} title="Menu">
+            <Menu size={22} />
+          </button>
 
-        <div className="search-box">
-          <Search size={17} color="var(--text-secondary)" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t(lang, 'searchPlaceholder')}
-          />
-          {query && (
-            <button onClick={() => setQuery('')} style={{ color: 'var(--text-secondary)' }}>
-              <X size={16} />
-            </button>
-          )}
+          <div className="search-box">
+            <Search size={17} color="var(--text-secondary)" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t(lang, 'searchPlaceholder')}
+            />
+            {query && (
+              <button onClick={() => setQuery('')} style={{ color: 'var(--text-secondary)' }}>
+                <X size={16} />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

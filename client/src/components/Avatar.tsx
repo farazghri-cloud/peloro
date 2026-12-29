@@ -91,13 +91,13 @@ export const Avatar: React.FC<AvatarProps> = ({
         <span
           style={{
             position: 'absolute',
-            bottom: 1,
-            insetInlineEnd: 1,
-            width: Math.max(10, Math.round(size * 0.25)),
-            height: Math.max(10, Math.round(size * 0.25)),
+            bottom: 0,
+            insetInlineEnd: 0,
+            width: Math.max(10, Math.round(size * 0.26)),
+            height: Math.max(10, Math.round(size * 0.26)),
             borderRadius: '50%',
             background: 'var(--online)',
-            border: '2px solid var(--bg-sidebar)',
+            border: '2px solid var(--bg-header)',
           }}
         />
       )}
