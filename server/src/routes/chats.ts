@@ -374,6 +374,10 @@ router.patch('/:chatId', (req: AuthRequest, res: Response) => {
     if (req.body.avatarUrl !== undefined) {
       runQuery('UPDATE chats SET avatar_url = ? WHERE id = ?', String(req.body.avatarUrl).trim(), chatId);
     }
+    if (chat.type === 'group' && req.body.slowModeSeconds !== undefined) {
+      const slow = Math.max(0, Math.min(3600, Number(req.body.slowModeSeconds) || 0));
+      runQuery('UPDATE chats SET slow_mode_seconds = ? WHERE id = ?', slow, chatId);
+    }
     if (req.body.isPublic !== undefined || req.body.username !== undefined) {
       const nextPublic =
         req.body.isPublic !== undefined ? Boolean(req.body.isPublic) : Boolean(chat.is_public);

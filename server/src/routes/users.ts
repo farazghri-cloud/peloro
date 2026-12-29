@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { normalizePhone, queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
-import { emitToUser, formatChatForUser } from '../services/chatHelper';
+import { emitToUser, formatChatForUser, getSocketServer } from '../services/chatHelper';
 
 const router = Router();
 router.use(authMiddleware);
@@ -106,6 +106,11 @@ router.patch('/me', (req: AuthRequest, res: Response) => {
   }
   if (req.body.notifyChannels !== undefined) {
     runQuery('UPDATE users SET notify_channels = ? WHERE id = ?', req.body.notifyChannels ? 1 : 0, req.userId);
+  }
+  if (req.body.statusEmoji !== undefined) {
+    const emoji = String(req.body.statusEmoji || '').trim().slice(0, 8);
+    runQuery('UPDATE users SET status_emoji = ? WHERE id = ?', emoji, req.userId);
+    getSocketServer()?.emit('user:status', { userId: req.userId, statusEmoji: emoji });
   }
 
   const updated = queryOne('SELECT * FROM users WHERE id = ?', req.userId);

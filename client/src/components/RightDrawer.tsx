@@ -204,6 +204,16 @@ export const RightDrawer: React.FC = () => {
     showToast(t(lang, 'save'));
   };
 
+  const setSlowMode = async (secs: number) => {
+    try {
+      const { chat: updated } = await api.patch(`/api/chats/${chat.id}`, { slowModeSeconds: secs });
+      upsertChat(updated);
+      showToast(t(lang, 'save'));
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  };
+
   const handleClearHistory = async () => {
     await api.delete(`/api/chats/${chat.id}/history`);
     showToast(t(lang, 'clearHistory'));
@@ -385,6 +395,9 @@ export const RightDrawer: React.FC = () => {
                   ? t(lang, 'deletedAccount')
                   : chat.title}
             </span>
+            {chat.peer?.statusEmoji && !chat.isDeletedAccount && !chat.blockedByPeer && (
+              <span>{chat.peer.statusEmoji}</span>
+            )}
             {chat.peer?.isAdmin && !chat.isDeletedAccount && <AdminStar size={17} />}
           </div>
 
@@ -571,6 +584,39 @@ export const RightDrawer: React.FC = () => {
               <option value={86400}>24h</option>
             </select>
           </div>
+
+          {chat.type === 'group' && (
+            <div className="popover-item" style={{ justifyContent: 'space-between', cursor: 'default' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <Clock size={17} color="var(--accent-bright)" />
+                {t(lang, 'slowMode')}
+              </span>
+              {canManage ? (
+                <select
+                  value={chat.slowModeSeconds || 0}
+                  onChange={(e) => setSlowMode(Number(e.target.value))}
+                  style={{
+                    background: 'var(--bg-modal)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 8,
+                    padding: '3px 6px',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <option value={0}>{t(lang, 'off')}</option>
+                  <option value={10}>10s</option>
+                  <option value={30}>30s</option>
+                  <option value={60}>1m</option>
+                  <option value={300}>5m</option>
+                  <option value={900}>15m</option>
+                </select>
+              ) : (
+                <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                  {chat.slowModeSeconds ? `${chat.slowModeSeconds}s` : t(lang, 'off')}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Members List (Groups/Channels) */}
@@ -625,6 +671,7 @@ export const RightDrawer: React.FC = () => {
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {m.displayName}
                         </span>
+                        {m.statusEmoji && <span style={{ fontSize: 13 }}>{m.statusEmoji}</span>}
                         {m.isAdmin && <AdminStar size={14} />}
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>@{m.username}</div>

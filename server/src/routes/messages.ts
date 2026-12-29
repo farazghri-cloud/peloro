@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { queryAll, queryOne, runQuery } from '../db/database';
+import { queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { emitToChat, emitToUser, formatMessage } from '../services/chatHelper';
 import { sendMessagePushNotifications } from '../services/pushService';
@@ -100,6 +100,29 @@ router.post('/chats/:chatId/messages', (req: AuthRequest, res: Response) => {
   if (chat.type === 'channel' && member.role !== 'owner' && member.role !== 'admin') {
     res.status(403).json({ error: 'Only channel admins can post messages' });
     return;
+  }
+
+  // Enforce Slow Mode in groups for regular members (owner/admin exempt, like Telegram)
+  if (chat.type === 'group' && chat.slow_mode_seconds > 0 && member.role === 'member') {
+    const lastOwn = queryOne<{ created_at: number }>(
+      `SELECT created_at FROM messages
+       WHERE chat_id = ? AND sender_id = ? AND is_deleted = 0 AND type != 'system'
+       ORDER BY created_at DESC LIMIT 1`,
+      chatId,
+      req.userId
+    );
+    if (lastOwn) {
+      const elapsedMs = Date.now() - lastOwn.created_at;
+      const limitMs = Number(chat.slow_mode_seconds) * 1000;
+      if (elapsedMs < limitMs) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((limitMs - elapsedMs) / 1000));
+        res.status(429).json({
+          error: `Slow mode enabled. Wait ${retryAfterSeconds}s before sending another message.`,
+          retryAfterSeconds,
+        });
+        return;
+      }
+    }
   }
 
   // Check if blocked in private chat
@@ -673,6 +696,144 @@ router.post('/chats/:chatId/read', (req: AuthRequest, res: Response) => {
       req.userId
     );
   }
+  res.json({ ok: true });
+});
+
+router.get('/messages/:messageId/comments', (req: AuthRequest, res: Response) => {
+  const messageId = String(req.params.messageId);
+  const msg = queryOne<any>('SELECT * FROM messages WHERE id = ? AND is_deleted = 0', messageId);
+  if (!msg) {
+    res.status(404).json({ error: 'Message not found' });
+    return;
+  }
+  const membership = queryOne(
+    'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+    msg.chat_id,
+    req.userId
+  );
+  if (!membership) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  const rows = queryAll<any>(
+    `SELECT c.*, u.username, u.display_name, u.avatar_url, u.avatar_color, u.is_admin, u.verified, u.status_emoji
+     FROM message_comments c
+     JOIN users u ON u.id = c.user_id
+     WHERE c.message_id = ?
+     ORDER BY c.created_at ASC
+     LIMIT 200`,
+    messageId
+  );
+
+  res.json({
+    comments: rows.map((r) => ({
+      id: r.id,
+      messageId: r.message_id,
+      chatId: r.chat_id,
+      userId: r.user_id,
+      content: r.content,
+      createdAt: r.created_at,
+      sender: sanitizeUser({
+        id: r.user_id,
+        username: r.username,
+        display_name: r.display_name,
+        avatar_url: r.avatar_url,
+        avatar_color: r.avatar_color,
+        is_admin: r.is_admin,
+        verified: r.verified,
+        status_emoji: r.status_emoji,
+      }),
+    })),
+  });
+});
+
+router.post('/messages/:messageId/comments', (req: AuthRequest, res: Response) => {
+  const messageId = String(req.params.messageId);
+  const content = String(req.body.content || '').trim().slice(0, 1000);
+  if (!content) {
+    res.status(400).json({ error: 'Comment content cannot be empty' });
+    return;
+  }
+
+  const msg = queryOne<any>('SELECT * FROM messages WHERE id = ? AND is_deleted = 0', messageId);
+  if (!msg) {
+    res.status(404).json({ error: 'Message not found' });
+    return;
+  }
+  const membership = queryOne(
+    'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+    msg.chat_id,
+    req.userId
+  );
+  if (!membership) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  const id = uuidv4();
+  const now = Date.now();
+  runQuery(
+    `INSERT INTO message_comments (id, message_id, chat_id, user_id, content, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    id,
+    messageId,
+    msg.chat_id,
+    req.userId,
+    content,
+    now
+  );
+
+  const sender = sanitizeUser(queryOne('SELECT * FROM users WHERE id = ?', req.userId));
+  const comment = {
+    id,
+    messageId,
+    chatId: msg.chat_id,
+    userId: req.userId,
+    content,
+    createdAt: now,
+    sender,
+  };
+
+  const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', msg.chat_id);
+  for (const m of members) {
+    emitToUser(m.user_id, 'comment:new', comment);
+    emitToUser(m.user_id, 'message:updated', formatMessage(msg, m.user_id));
+  }
+
+  res.status(201).json({ comment });
+});
+
+router.delete('/comments/:commentId', (req: AuthRequest, res: Response) => {
+  const commentId = String(req.params.commentId);
+  const c = queryOne<any>('SELECT * FROM message_comments WHERE id = ?', commentId);
+  if (!c) {
+    res.status(404).json({ error: 'Comment not found' });
+    return;
+  }
+  const membership = queryOne<{ role: string }>(
+    'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+    c.chat_id,
+    req.userId
+  );
+  const canDelete =
+    c.user_id === req.userId ||
+    req.isAdmin ||
+    membership?.role === 'owner' ||
+    membership?.role === 'admin';
+  if (!canDelete) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  runQuery('DELETE FROM message_comments WHERE id = ?', commentId);
+  const msg = queryOne<any>('SELECT * FROM messages WHERE id = ?', c.message_id);
+  const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', c.chat_id);
+  for (const m of members) {
+    emitToUser(m.user_id, 'comment:deleted', { commentId, messageId: c.message_id, chatId: c.chat_id });
+    if (msg) emitToUser(m.user_id, 'message:updated', formatMessage(msg, m.user_id));
+  }
+
   res.json({ ok: true });
 });
 

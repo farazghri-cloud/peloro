@@ -9,6 +9,8 @@ import { ChatWindow } from './components/ChatWindow';
 import { RightDrawer } from './components/RightDrawer';
 import { CallOverlay } from './components/CallOverlay';
 import { Modals } from './components/Modals';
+import { FoldersModal } from './components/FoldersModal';
+import { CommentsModal } from './components/CommentsModal';
 import { AdminPanel } from './components/AdminPanel';
 import { IosInstallBanner, PermissionsModal } from './components/PermissionsModal';
 
@@ -27,6 +29,8 @@ export const App: React.FC = () => {
     onDeletedMessage,
     onChatRead,
     onPresence,
+    onUserStatusEmoji,
+    fetchStories,
     onActivity,
     upsertChat,
     removeChat,
@@ -101,6 +105,8 @@ export const App: React.FC = () => {
     const handleChatRem = (d: any) => removeChat(d.chatId);
     const handleChatRead = (d: any) => onChatRead(d.chatId, d.userId);
     const handlePresence = (d: any) => onPresence(d.userId, d.isOnline, d.lastSeen);
+    const handleUserStatus = (d: any) => onUserStatusEmoji(d.userId, d.statusEmoji || '');
+    const handleStoriesUpdated = () => fetchStories();
     const handleActivity = (d: any) => onActivity(d.chatId, d.userId, d.displayName, d.activity);
 
     const handleCallRinging = (d: any) => {
@@ -161,6 +167,8 @@ export const App: React.FC = () => {
     sock.on('chat:removed', handleChatRem);
     sock.on('chat:read', handleChatRead);
     sock.on('user:presence', handlePresence);
+    sock.on('user:status', handleUserStatus);
+    sock.on('stories:updated', handleStoriesUpdated);
     sock.on('chat:activity', handleActivity);
     sock.on('call:ringing', handleCallRinging);
     sock.on('call:incoming', handleCallIncoming);
@@ -177,6 +185,8 @@ export const App: React.FC = () => {
       sock.off('chat:removed', handleChatRem);
       sock.off('chat:read', handleChatRead);
       sock.off('user:presence', handlePresence);
+      sock.off('user:status', handleUserStatus);
+      sock.off('stories:updated', handleStoriesUpdated);
       sock.off('chat:activity', handleActivity);
       sock.off('call:ringing', handleCallRinging);
       sock.off('call:incoming', handleCallIncoming);
@@ -213,6 +223,8 @@ export const App: React.FC = () => {
       <RightDrawer />
       <CallOverlay />
       <Modals />
+      <FoldersModal />
+      <CommentsModal />
       <AdminPanel />
       <PermissionsModal />
       <IosInstallBanner />

@@ -312,7 +312,8 @@ export const ChatWindow: React.FC = () => {
     if (chat.type === 'channel') {
       return `${chat.memberCount} ${t(lang, 'subscribers')}`;
     }
-    return `${chat.memberCount} ${t(lang, 'members')}`;
+    const baseMembers = `${chat.memberCount} ${t(lang, 'members')}`;
+    return chat.slowModeSeconds ? `${baseMembers} • ⏱ ${chat.slowModeSeconds}s` : baseMembers;
   };
 
   const pinnedList = chat.pinnedMessages || [];
@@ -405,6 +406,9 @@ export const ChatWindow: React.FC = () => {
               <div className="chat-header-meta">
                 <div className="chat-header-title" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</span>
+                  {chat.peer?.statusEmoji && !chat.isDeletedAccount && !chat.blockedByPeer && (
+                    <span style={{ fontSize: 15, flexShrink: 0 }}>{chat.peer.statusEmoji}</span>
+                  )}
                   {chat.peer?.isAdmin && !chat.isDeletedAccount && <AdminStar size={15} />}
                 </div>
                 <div className="chat-header-subtitle">{renderSubtitle()}</div>

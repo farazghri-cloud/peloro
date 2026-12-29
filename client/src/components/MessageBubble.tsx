@@ -10,6 +10,7 @@ import {
   Flame,
   Forward,
   MapPin,
+  MessageCircle,
   Phone,
   PhoneMissed,
   Pin,
@@ -104,6 +105,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     setReplyTo,
     setEditingMessage,
     setForwardMessage,
+    setCommentsMessage,
     setLightboxUrl,
     setViewOnceMedia,
     showToast,
@@ -121,7 +123,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     const el = target as HTMLElement | null;
     if (!el || !el.closest) return false;
     return Boolean(
-      el.closest('button, a, img, video, audio, input, .video-note-wrap, .voice-wave, .msg-reply-box, .msg-spoiler, .reaction-pill, .tg-media-placeholder, .tg-file-card, .tg-view-once-card, .link-preview-card')
+      el.closest('button, a, img, video, audio, input, .video-note-wrap, .voice-wave, .msg-reply-box, .msg-spoiler, .reaction-pill, .tg-media-placeholder, .tg-file-card, .tg-view-once-card, .link-preview-card, .channel-comments-btn')
     );
   };
 
@@ -380,6 +382,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           {!isMine && chat.type === 'group' && message.sender && !isTransparent && (
             <div className="msg-sender-name" style={{ color: message.sender.avatarColor, display: 'flex', alignItems: 'center', gap: 5 }}>
               <span>{message.sender.displayName}</span>
+              {message.sender.statusEmoji && <span>{message.sender.statusEmoji}</span>}
               {message.sender.isAdmin && <AdminStar size={14} />}
             </div>
           )}
@@ -720,6 +723,25 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 </button>
               ))}
             </div>
+          )}
+
+          {/* Telegram-style Channel Comments Footer */}
+          {chat.type === 'channel' && !isTransparent && (
+            <button
+              type="button"
+              className="channel-comments-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setCommentsMessage(message);
+              }}
+            >
+              <MessageCircle size={15} />
+              <span>
+                {message.commentsCount && message.commentsCount > 0
+                  ? `${message.commentsCount} ${t(lang, 'comments')}`
+                  : t(lang, 'leaveComment')}
+              </span>
+            </button>
           )}
         </div>
 

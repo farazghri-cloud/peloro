@@ -90,6 +90,7 @@ export function initDatabase() {
       notify_private INTEGER DEFAULT 1,
       notify_groups INTEGER DEFAULT 1,
       notify_channels INTEGER DEFAULT 1,
+      status_emoji TEXT DEFAULT '',
       created_at INTEGER NOT NULL
     );
 
@@ -129,6 +130,7 @@ export function initDatabase() {
       is_public INTEGER DEFAULT 0,
       owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
       auto_delete_seconds INTEGER DEFAULT 0,
+      slow_mode_seconds INTEGER DEFAULT 0,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
@@ -237,6 +239,46 @@ export function initDatabase() {
       label TEXT DEFAULT '',
       created_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS user_folders (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      emoji TEXT DEFAULT '📁',
+      chat_ids TEXT DEFAULT '[]',
+      sort_order INTEGER DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_folders_user ON user_folders(user_id);
+
+    CREATE TABLE IF NOT EXISTS message_comments (
+      id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      content TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_message_comments_msg ON message_comments(message_id, created_at ASC);
+
+    CREATE TABLE IF NOT EXISTS stories (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      media_type TEXT NOT NULL CHECK(media_type IN ('image','video','text')),
+      media_url TEXT DEFAULT '',
+      caption TEXT DEFAULT '',
+      bg_color TEXT DEFAULT '#1e96c8',
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_stories_expires ON stories(expires_at);
+
+    CREATE TABLE IF NOT EXISTS story_views (
+      story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+      viewer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      viewed_at INTEGER NOT NULL,
+      PRIMARY KEY (story_id, viewer_id)
+    );
   `);
 
   // Safe migrations for existing databases
@@ -256,6 +298,9 @@ export function initDatabase() {
   if (!cols.includes('notify_channels')) {
     db.exec('ALTER TABLE users ADD COLUMN notify_channels INTEGER DEFAULT 1;');
   }
+  if (!cols.includes('status_emoji')) {
+    db.exec("ALTER TABLE users ADD COLUMN status_emoji TEXT DEFAULT '';");
+  }
   const cmCols = queryAll<{ name: string }>('PRAGMA table_info(chat_members)').map((c) => c.name);
   if (!cmCols.includes('hidden')) {
     db.exec('ALTER TABLE chat_members ADD COLUMN hidden INTEGER DEFAULT 0;');
@@ -264,6 +309,9 @@ export function initDatabase() {
   if (!chatCols.includes('is_public')) {
     db.exec('ALTER TABLE chats ADD COLUMN is_public INTEGER DEFAULT 0;');
     db.exec("UPDATE chats SET is_public = 1 WHERE username IS NOT NULL AND username != '';");
+  }
+  if (!chatCols.includes('slow_mode_seconds')) {
+    db.exec('ALTER TABLE chats ADD COLUMN slow_mode_seconds INTEGER DEFAULT 0;');
   }
 
   // Default app settings
@@ -308,6 +356,7 @@ export function sanitizeUser(u: any) {
     notifyPrivate: u.notify_private !== 0,
     notifyGroups: u.notify_groups !== 0,
     notifyChannels: u.notify_channels !== 0,
+    statusEmoji: u.status_emoji || '',
     createdAt: u.created_at,
   };
 }

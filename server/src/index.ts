@@ -19,6 +19,8 @@ import callRoutes from './routes/calls';
 import adminRoutes from './routes/admin';
 import pushRoutes from './routes/push';
 import stickerRoutes from './routes/stickers';
+import folderRoutes from './routes/folders';
+import storyRoutes from './routes/stories';
 import { setupSocketIO } from './socket/handler';
 
 initDatabase();
@@ -77,6 +79,8 @@ app.use('/api/calls', callRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/push', pushRoutes);
 app.use('/api/stickers', stickerRoutes);
+app.use('/api/folders', folderRoutes);
+app.use('/api/stories', storyRoutes);
 
 // Serve built frontend in production (never cache index.html / sw.js / manifest.json so PWA updates instantly!)
 if (fs.existsSync(config.clientDistDir)) {
@@ -116,10 +120,12 @@ if (fs.existsSync(config.clientDistDir)) {
   });
 }
 
-// Periodically clean expired disappearing messages
+// Periodically clean expired disappearing messages & 24h stories
 setInterval(() => {
   try {
-    runQuery('UPDATE messages SET is_deleted = 1 WHERE expires_at > 0 AND expires_at <= ? AND is_deleted = 0', Date.now());
+    const now = Date.now();
+    runQuery('UPDATE messages SET is_deleted = 1 WHERE expires_at > 0 AND expires_at <= ? AND is_deleted = 0', now);
+    runQuery('DELETE FROM stories WHERE expires_at <= ?', now);
   } catch {
     // ignore
   }

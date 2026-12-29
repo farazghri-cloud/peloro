@@ -15,6 +15,7 @@ export interface User {
   notifyPrivate?: boolean;
   notifyGroups?: boolean;
   notifyChannels?: boolean;
+  statusEmoji?: string;
   createdAt: number;
   role?: 'owner' | 'admin' | 'member';
   nickname?: string;
@@ -92,6 +93,7 @@ export interface Message {
   isRead: boolean;
   expiresAt: number;
   viewsCount: number;
+  commentsCount?: number;
   reactions: ReactionGroup[];
   poll: PollData | null;
   createdAt: number;
@@ -110,6 +112,7 @@ export interface Chat {
   isPublic?: boolean;
   ownerId: string;
   autoDeleteSeconds: number;
+  slowModeSeconds?: number;
   memberCount: number;
   myRole: 'owner' | 'admin' | 'member';
   pinned: boolean;
@@ -169,7 +172,46 @@ export interface CustomSticker {
   createdAt: number;
 }
 
+export interface CustomFolder {
+  id: string;
+  name: string;
+  emoji: string;
+  chatIds: string[];
+  sortOrder: number;
+  createdAt: number;
+}
+
+export interface MessageComment {
+  id: string;
+  messageId: string;
+  chatId: string;
+  userId: string;
+  content: string;
+  createdAt: number;
+  sender: User | null;
+}
+
+export interface StoryItem {
+  id: string;
+  userId: string;
+  mediaType: 'image' | 'video' | 'text';
+  mediaUrl: string;
+  caption: string;
+  bgColor: string;
+  viewsCount: number;
+  viewedByMe: boolean;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface StoryGroup {
+  user: User;
+  stories: StoryItem[];
+  hasUnseen: boolean;
+  latestAt: number;
+}
+
 export type ThemeMode = 'night' | 'day' | 'tinted' | 'midnight';
 export type WallpaperStyle = 'doodle' | 'gradient' | 'minimal' | 'ocean';
 export type LangCode = 'fa' | 'en';
-export type FolderTab = 'all' | 'unread' | 'private' | 'groups' | 'channels' | 'archived';
+export type FolderTab = 'all' | 'unread' | 'private' | 'groups' | 'channels' | 'archived' | (string & {});

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
+  FolderPlus,
   Link2,
   LogOut,
   Megaphone,
@@ -8,6 +9,7 @@ import {
   Moon,
   PenSquare,
   Phone,
+  Plus,
   Search,
   Settings,
   Shield,
@@ -22,12 +24,14 @@ import { FolderTab, User } from '../types';
 import { Avatar } from './Avatar';
 import { AdminStar } from './AdminStar';
 import { ChatListItem } from './ChatListItem';
+import { StoriesBar } from './StoriesBar';
 import { api } from '../lib/api';
 
 export const Sidebar: React.FC = () => {
   const {
     user,
     chats,
+    customFolders,
     activeChatId,
     selectChat,
     upsertChat,
@@ -91,13 +95,20 @@ export const Sidebar: React.FC = () => {
       );
     }
     if (folderTab === 'archived') return list.filter((c) => c.archived);
+    if (folderTab.startsWith('custom:')) {
+      const fId = folderTab.slice('custom:'.length);
+      const folder = customFolders.find((f) => f.id === fId);
+      if (!folder) return list.filter((c) => !c.archived);
+      const setIds = new Set(folder.chatIds);
+      return list.filter((c) => setIds.has(c.id));
+    }
     list = list.filter((c) => !c.archived);
     if (folderTab === 'unread') return list.filter((c) => c.unreadCount > 0 || c.unreadMark);
     if (folderTab === 'private') return list.filter((c) => c.type === 'private' || c.type === 'saved');
     if (folderTab === 'groups') return list.filter((c) => c.type === 'group');
     if (folderTab === 'channels') return list.filter((c) => c.type === 'channel');
     return list;
-  }, [chats, folderTab, query]);
+  }, [chats, customFolders, folderTab, query]);
 
   const openSavedMessages = () => {
     setDrawerOpen(false);
@@ -133,6 +144,11 @@ export const Sidebar: React.FC = () => {
     { id: 'private', label: t(lang, 'personal') },
     { id: 'groups', label: t(lang, 'groups') },
     { id: 'channels', label: t(lang, 'channels') },
+    ...customFolders.map((f) => ({
+      id: `custom:${f.id}` as FolderTab,
+      label: `${f.emoji} ${f.name}`,
+      badge: chats.filter((c) => f.chatIds.includes(c.id) && (c.unreadCount > 0 || c.unreadMark)).length,
+    })),
     ...(counts.archived > 0 ? [{ id: 'archived' as FolderTab, label: t(lang, 'archived'), badge: counts.archived }] : []),
   ];
 
@@ -161,18 +177,30 @@ export const Sidebar: React.FC = () => {
       </div>
 
       {!query && (
-        <div className="folder-tabs">
-          {tabs.map((tab) => (
+        <>
+          <StoriesBar />
+          <div className="folder-tabs">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                className={`folder-tab ${folderTab === tab.id ? 'active' : ''}`}
+                onClick={() => setFolderTab(tab.id)}
+              >
+                <span>{tab.label}</span>
+                {tab.badge && tab.badge > 0 ? <span className="folder-badge">{tab.badge}</span> : null}
+              </button>
+            ))}
             <button
-              key={tab.id}
-              className={`folder-tab ${folderTab === tab.id ? 'active' : ''}`}
-              onClick={() => setFolderTab(tab.id)}
+              type="button"
+              className="folder-tab"
+              style={{ padding: '8px 10px' }}
+              onClick={() => setActiveModal('folders')}
+              title={t(lang, 'customFolders')}
             >
-              <span>{tab.label}</span>
-              {tab.badge && tab.badge > 0 ? <span className="folder-badge">{tab.badge}</span> : null}
+              <Plus size={15} />
             </button>
-          ))}
-        </div>
+          </div>
+        </>
       )}
 
       <div className="chat-list">
@@ -349,6 +377,7 @@ export const Sidebar: React.FC = () => {
               </div>
               <div style={{ fontWeight: 700, fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span>{user?.displayName}</span>
+                {user?.statusEmoji && <span>{user.statusEmoji}</span>}
                 {user?.isAdmin && <AdminStar size={16} />}
               </div>
               <div style={{ fontSize: 13, opacity: 0.8 }}>@{user?.username}</div>
@@ -411,6 +440,16 @@ export const Sidebar: React.FC = () => {
               >
                 <Phone size={18} />
                 {t(lang, 'calls')}
+              </button>
+              <button
+                className="popover-item"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  setActiveModal('folders');
+                }}
+              >
+                <FolderPlus size={18} />
+                {t(lang, 'customFolders')}
               </button>
               <button
                 className="popover-item"

@@ -3,9 +3,11 @@ import {
   ActiveCallState,
   Chat,
   ChatActivity,
+  CustomFolder,
   FolderTab,
   LangCode,
   Message,
+  StoryGroup,
   ThemeMode,
   User,
   WallpaperStyle,
@@ -26,6 +28,8 @@ interface PeloroStore {
   user: User | null;
   authChecked: boolean;
   chats: Chat[];
+  customFolders: CustomFolder[];
+  storyGroups: StoryGroup[];
   activeChatId: string | null;
   messagesByChat: Record<string, Message[]>;
   activitiesByChat: Record<string, ChatActivity[]>;
@@ -34,6 +38,7 @@ interface PeloroStore {
   editingMessage: Message | null;
   forwardMessage: Message | null;
   forwardMessageIds: string[];
+  commentsMessage: Message | null;
   selectedMessageIds: string[];
   draftsByChat: Record<string, string>;
   lightboxUrl: string | null;
@@ -49,7 +54,8 @@ interface PeloroStore {
     | 'contacts'
     | 'calls'
     | 'poll'
-    | 'join';
+    | 'join'
+    | 'folders';
   showPermissionsModal: boolean;
   folderTab: FolderTab;
   theme: ThemeMode;
@@ -71,6 +77,8 @@ interface PeloroStore {
   updateUser: (user: User) => void;
 
   fetchChats: () => Promise<void>;
+  fetchFolders: () => Promise<void>;
+  fetchStories: () => Promise<void>;
   selectChat: (chatId: string | null) => Promise<void>;
   fetchMessages: (chatId: string, before?: number) => Promise<boolean>;
   upsertChat: (chat: Chat) => void;
@@ -81,12 +89,14 @@ interface PeloroStore {
   onDeletedMessage: (chatId: string, messageId: string) => void;
   onChatRead: (chatId: string, readerId: string) => void;
   onPresence: (userId: string, isOnline: boolean, lastSeen: number) => void;
+  onUserStatusEmoji: (userId: string, statusEmoji: string) => void;
   onActivity: (chatId: string, userId: string, displayName: string, activity: ChatActivity['activity']) => void;
 
   setReplyTo: (msg: Message | null) => void;
   setEditingMessage: (msg: Message | null) => void;
   setForwardMessage: (msg: Message | null) => void;
   setForwardMessageIds: (ids: string[]) => void;
+  setCommentsMessage: (msg: Message | null) => void;
   toggleSelectMessage: (id: string) => void;
   clearSelectedMessages: () => void;
   setDraft: (chatId: string, text: string) => void;
@@ -159,6 +169,8 @@ export const useStore = create<PeloroStore>((set, get) => ({
   user: null,
   authChecked: false,
   chats: [],
+  customFolders: [],
+  storyGroups: [],
   activeChatId: null,
   messagesByChat: {},
   activitiesByChat: {},
@@ -167,6 +179,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
   editingMessage: null,
   forwardMessage: null,
   forwardMessageIds: [],
+  commentsMessage: null,
   selectedMessageIds: [],
   draftsByChat: savedDrafts,
   lightboxUrl: null,
@@ -200,6 +213,8 @@ export const useStore = create<PeloroStore>((set, get) => ({
       const shouldPrompt = !localStorage.getItem('peloro_permissions_prompted');
       set({ user, authChecked: true, showPermissionsModal: shouldPrompt });
       await get().fetchChats();
+      get().fetchFolders().catch(() => {});
+      get().fetchStories().catch(() => {});
       if (get().notificationsEnabled && getNotificationPermission() === 'granted') {
         subscribeToWebPush().catch(() => {});
       }
@@ -222,6 +237,8 @@ export const useStore = create<PeloroStore>((set, get) => ({
     const shouldPrompt = !localStorage.getItem('peloro_permissions_prompted');
     set({ user, authChecked: true, showPermissionsModal: shouldPrompt });
     await get().fetchChats();
+    get().fetchFolders().catch(() => {});
+    get().fetchStories().catch(() => {});
     if (get().notificationsEnabled && getNotificationPermission() === 'granted') {
       subscribeToWebPush().catch(() => {});
     }
@@ -239,9 +256,12 @@ export const useStore = create<PeloroStore>((set, get) => ({
     set({
       user: null,
       chats: [],
+      customFolders: [],
+      storyGroups: [],
       activeChatId: null,
       messagesByChat: {},
       activeCall: null,
+      commentsMessage: null,
       rightDrawer: 'none',
       activeModal: 'none',
       showPermissionsModal: false,
@@ -256,6 +276,24 @@ export const useStore = create<PeloroStore>((set, get) => ({
       set({ chats: sortChats(chats) });
     } catch (e) {
       console.error('fetchChats failed:', e);
+    }
+  },
+
+  fetchFolders: async () => {
+    try {
+      const { folders } = await api.get<{ folders: CustomFolder[] }>('/api/folders');
+      set({ customFolders: folders || [] });
+    } catch {
+      // ignore
+    }
+  },
+
+  fetchStories: async () => {
+    try {
+      const { groups } = await api.get<{ groups: StoryGroup[] }>('/api/stories');
+      set({ storyGroups: groups || [] });
+    } catch {
+      // ignore
     }
   },
 
@@ -463,6 +501,15 @@ export const useStore = create<PeloroStore>((set, get) => ({
     }));
   },
 
+  onUserStatusEmoji: (userId, statusEmoji) => {
+    set((s) => ({
+      user: s.user && s.user.id === userId ? { ...s.user, statusEmoji } : s.user,
+      chats: s.chats.map((c) =>
+        c.peer?.id === userId ? { ...c, peer: { ...c.peer, statusEmoji } } : c
+      ),
+    }));
+  },
+
   onActivity: (chatId, userId, displayName, activity) => {
     if (userId === get().user?.id) return;
     const timerKey = `${chatId}:${userId}`;
@@ -502,6 +549,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
   setEditingMessage: (msg) => set({ editingMessage: msg, replyToMessage: null }),
   setForwardMessage: (msg) => set({ forwardMessage: msg, forwardMessageIds: msg ? [msg.id] : [] }),
   setForwardMessageIds: (ids) => set({ forwardMessageIds: ids, forwardMessage: null }),
+  setCommentsMessage: (commentsMessage) => set({ commentsMessage }),
   toggleSelectMessage: (id) =>
     set((s) => ({
       selectedMessageIds: s.selectedMessageIds.includes(id)

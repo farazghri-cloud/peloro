@@ -62,6 +62,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [showVideoNoteModal, setShowVideoNoteModal] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [slowWaitSec, setSlowWaitSec] = useState(0);
 
   // Media Preview Modal state (multi-file + caption + View-Once toggle)
   const [pendingMedia, setPendingMedia] = useState<PendingMediaItem[]>([]);
@@ -117,6 +118,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
 
   // Restore saved draft for this chat whenever switching chats
   useEffect(() => {
+    setSlowWaitSec(0);
     const saved = useStore.getState().draftsByChat[chat.id] || '';
     setText(saved);
     if (textareaRef.current) {
@@ -138,6 +140,21 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
       return null;
     });
   }, [chat.id]);
+
+  // Slow Mode countdown tick
+  useEffect(() => {
+    if (slowWaitSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setSlowWaitSec((s) => (s > 1 ? s - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [slowWaitSec > 0]);
+
+  const triggerSlowModeCooldown = () => {
+    if (chat.type === 'group' && (chat.slowModeSeconds || 0) > 0 && chat.myRole === 'member') {
+      setSlowWaitSec(chat.slowModeSeconds || 0);
+    }
+  };
 
   // Ensure mic & AudioContext always release if composer unmounts
   useEffect(() => {
@@ -243,7 +260,10 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
         replyToId: replyToMessage?.id || '',
       });
       setReplyTo(null);
+      triggerSlowModeCooldown();
     } catch (e: any) {
+      const m = String(e.message || '').match(/Wait (\d+)s/i);
+      if (m) setSlowWaitSec(Number(m[1]));
       showToast(e.message);
     }
   };
@@ -1089,6 +1109,25 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
             e.target.value = '';
           }}
         />
+
+        {/* Slow Mode Cooldown Indicator */}
+        {slowWaitSec > 0 && (
+          <div
+            style={{
+              textAlign: 'center',
+              fontSize: 12,
+              fontWeight: 600,
+              color: '#ffb143',
+              background: 'rgba(255, 149, 0, 0.14)',
+              border: '1px solid rgba(255, 149, 0, 0.35)',
+              borderRadius: 10,
+              padding: '4px 10px',
+              marginBottom: 6,
+            }}
+          >
+            ⏱ {t(lang, 'slowModeWait')} {slowWaitSec}s
+          </div>
+        )}
 
         {/* Composer Row */}
         <div className="composer-bar">

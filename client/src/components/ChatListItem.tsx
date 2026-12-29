@@ -224,6 +224,9 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
               {chat.type === 'group' && <Users size={14} style={{ opacity: 0.75, flexShrink: 0 }} />}
               {chat.type === 'channel' && <Megaphone size={14} style={{ opacity: 0.75, flexShrink: 0 }} />}
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</span>
+              {chat.peer?.statusEmoji && !chat.isDeletedAccount && !chat.blockedByPeer && (
+                <span style={{ fontSize: 13.5, flexShrink: 0 }}>{chat.peer.statusEmoji}</span>
+              )}
               {chat.peer?.isAdmin && !chat.isDeletedAccount && <AdminStar size={14} />}
               {chat.muted && <VolumeX size={13} className="chat-muted-icon" style={{ color: 'var(--text-muted)', flexShrink: 0 }} />}
             </div>

@@ -178,6 +178,10 @@ export function formatMessage(row: any, currentUserId?: string): any {
   }
 
   const hideViewOnceUrl = Boolean(metadata.viewOnce) && row.sender_id !== currentUserId;
+  const commentCountRow = queryOne<{ cnt: number }>(
+    'SELECT COUNT(*) AS cnt FROM message_comments WHERE message_id = ?',
+    row.id
+  );
 
   return {
     id: row.id,
@@ -203,6 +207,7 @@ export function formatMessage(row: any, currentUserId?: string): any {
     isRead,
     expiresAt: row.expires_at || 0,
     viewsCount: row.views_count || 1,
+    commentsCount: commentCountRow?.cnt || 0,
     reactions: Array.from(reactionMap.values()),
     poll,
     createdAt: row.created_at,
@@ -338,6 +343,7 @@ export function formatChatForUser(chatId: string, userId: string): any {
     isPublic: Boolean(chat.is_public),
     ownerId: chat.owner_id || '',
     autoDeleteSeconds: chat.auto_delete_seconds || 0,
+    slowModeSeconds: chat.slow_mode_seconds || 0,
     memberCount,
     myRole: membership.role,
     pinned: Boolean(membership.pinned),

@@ -95,6 +95,7 @@ export const Modals: React.FC = () => {
   const [profUser, setProfUser] = useState(user?.username || '');
   const [profBio, setProfBio] = useState(user?.bio || '');
   const [profPhone, setProfPhone] = useState(user?.phone || '');
+  const [profStatusEmoji, setProfStatusEmoji] = useState(user?.statusEmoji || '');
   const [sessions, setSessions] = useState<any[]>([]);
   const [blockedList, setBlockedList] = useState<User[]>([]);
   const [curPass, setCurPass] = useState('');
@@ -136,6 +137,7 @@ export const Modals: React.FC = () => {
       setProfUser(user.username);
       setProfBio(user.bio);
       setProfPhone(user.phone);
+      setProfStatusEmoji(user.statusEmoji || '');
       setShowDeleteAccount(false);
       setDeletePass('');
       api.get('/api/auth/sessions').then((r) => setSessions(r.sessions || [])).catch(() => {});
@@ -206,6 +208,7 @@ export const Modals: React.FC = () => {
         username: profUser,
         bio: profBio,
         phone: profPhone,
+        statusEmoji: profStatusEmoji,
       });
       updateUser(updated);
       showToast(t(lang, 'save'));
@@ -659,6 +662,28 @@ export const Modals: React.FC = () => {
                   <div>
                     <label className="field-label">{t(lang, 'phoneOptional')}</label>
                     <input className="field-input" dir="ltr" value={profPhone} onChange={(e) => setProfPhone(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="field-label">{t(lang, 'statusEmoji')}</label>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {['', '💎', '🔥', '⚡', '👑', '🎯', '🌙', '💻', '🎧', '✈️', '☕', '❤️', '😎', '🚀', '🎮'].map((em) => (
+                        <button
+                          key={em || 'none'}
+                          type="button"
+                          onClick={() => setProfStatusEmoji(em)}
+                          style={{
+                            padding: em ? '5px 8px' : '5px 10px',
+                            borderRadius: 9,
+                            fontSize: em ? 17 : 12,
+                            background: profStatusEmoji === em ? 'var(--accent-bright)' : 'var(--bg-surface)',
+                            color: profStatusEmoji === em ? '#fff' : 'var(--text-primary)',
+                            border: '1px solid var(--border-subtle)',
+                          }}
+                        >
+                          {em || t(lang, 'noEmoji')}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <button type="submit" className="btn-primary">{t(lang, 'save')}</button>
                 </form>
