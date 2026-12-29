@@ -259,4 +259,40 @@ router.post('/logout', authMiddleware, (req: AuthRequest, res: Response) => {
   res.json({ ok: true });
 });
 
+router.post('/delete-account', authMiddleware, async (req: AuthRequest, res: Response) => {
+  const password = String(req.body.password || '');
+  if (!password) {
+    res.status(400).json({ error: 'برای حذف حساب وارد کردن رمز عبور الزامی است / Password is required' });
+    return;
+  }
+
+  const user = queryOne<any>('SELECT * FROM users WHERE id = ?', req.userId);
+  if (!user) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  const ok = await bcrypt.compare(password, user.password_hash);
+  if (!ok) {
+    res.status(401).json({ error: 'رمز عبور اشتباه است / Incorrect password' });
+    return;
+  }
+
+  // Delete personal Saved Messages chat and all user sessions, then delete the user
+  runQuery("DELETE FROM chats WHERE type = 'saved' AND owner_id = ?", req.userId);
+  runQuery('DELETE FROM sessions WHERE user_id = ?', req.userId);
+  runQuery('DELETE FROM users WHERE id = ?', req.userId);
+
+  // If no admin remains on server, promote the earliest remaining user
+  const adminLeft = queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users WHERE is_admin = 1');
+  if (!adminLeft || adminLeft.cnt === 0) {
+    const nextUser = queryOne<{ id: string }>('SELECT id FROM users ORDER BY created_at ASC LIMIT 1');
+    if (nextUser) {
+      runQuery('UPDATE users SET is_admin = 1, verified = 1 WHERE id = ?', nextUser.id);
+    }
+  }
+
+  res.json({ ok: true });
+});
+
 export default router;

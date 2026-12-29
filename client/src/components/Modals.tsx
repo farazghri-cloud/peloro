@@ -58,12 +58,16 @@ export const Modals: React.FC = () => {
     setNotificationPreview,
     setShowPermissionsModal,
     setActiveCall,
+    logout,
     showToast,
   } = useStore();
 
   // Settings state
   const [settingsTab, setSettingsTab] = useState<'profile' | 'notifications' | 'appearance' | 'privacy'>('profile');
   const [notifPerm, setNotifPerm] = useState(getNotificationPermission());
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const [deletePass, setDeletePass] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [profName, setProfName] = useState(user?.displayName || '');
   const [profUser, setProfUser] = useState(user?.username || '');
   const [profBio, setProfBio] = useState(user?.bio || '');
@@ -104,6 +108,8 @@ export const Modals: React.FC = () => {
       setProfUser(user.username);
       setProfBio(user.bio);
       setProfPhone(user.phone);
+      setShowDeleteAccount(false);
+      setDeletePass('');
       api.get('/api/auth/sessions').then((r) => setSessions(r.sessions || [])).catch(() => {});
     }
     if (activeModal === 'calls') {
@@ -184,6 +190,24 @@ export const Modals: React.FC = () => {
       showToast(t(lang, 'save'));
     } catch (err: any) {
       showToast(err.message);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletePass) return;
+    setDeletingAccount(true);
+    try {
+      await api.post('/api/auth/delete-account', { password: deletePass });
+      setDeletePass('');
+      setShowDeleteAccount(false);
+      close();
+      showToast(t(lang, 'accountDeleted'));
+      await logout();
+    } catch (err: any) {
+      showToast(err.message);
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -747,6 +771,83 @@ export const Modals: React.FC = () => {
                         )}
                       </div>
                     ))}
+                  </div>
+
+                  {/* Delete Account Section */}
+                  <div
+                    style={{
+                      borderTop: '1px solid var(--border-subtle)',
+                      paddingTop: 14,
+                      marginTop: 4,
+                    }}
+                  >
+                    {!showDeleteAccount ? (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{
+                          width: '100%',
+                          color: '#ff6b6b',
+                          border: '1px solid rgba(229, 57, 53, 0.35)',
+                          background: 'rgba(229, 57, 53, 0.08)',
+                        }}
+                        onClick={() => setShowDeleteAccount(true)}
+                      >
+                        <Trash2 size={16} />
+                        {t(lang, 'deleteAccount')}
+                      </button>
+                    ) : (
+                      <form
+                        onSubmit={handleDeleteAccount}
+                        style={{
+                          background: 'rgba(229, 57, 53, 0.1)',
+                          border: '1px solid rgba(229, 57, 53, 0.35)',
+                          borderRadius: 12,
+                          padding: 12,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 10,
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: 14, color: '#ff6b6b', display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <Trash2 size={16} />
+                          {t(lang, 'deleteAccount')}
+                        </div>
+                        <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                          {t(lang, 'deleteAccountWarn')}
+                        </p>
+                        <input
+                          className="field-input"
+                          type="password"
+                          dir="ltr"
+                          placeholder={t(lang, 'currentPassword')}
+                          value={deletePass}
+                          onChange={(e) => setDeletePass(e.target.value)}
+                          required
+                          autoFocus
+                        />
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <button
+                            type="submit"
+                            className="btn-primary"
+                            style={{ flex: 1, background: 'var(--danger)' }}
+                            disabled={deletingAccount || !deletePass}
+                          >
+                            {deletingAccount ? '...' : t(lang, 'confirmDeleteAccount')}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => {
+                              setShowDeleteAccount(false);
+                              setDeletePass('');
+                            }}
+                          >
+                            {t(lang, 'cancel')}
+                          </button>
+                        </div>
+                      </form>
+                    )}
                   </div>
                 </>
               )}
