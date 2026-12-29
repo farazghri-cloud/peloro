@@ -42,6 +42,16 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
     document.documentElement.setAttribute('lang', lang);
+    const themeColors: Record<string, string> = {
+      night: '#17212b',
+      day: '#ffffff',
+      tinted: '#1b2633',
+      midnight: '#0d0d0d',
+    };
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', themeColors[theme] || '#17212b');
+    }
   }, [theme, lang]);
 
   // Listen for Service Worker notification click messages

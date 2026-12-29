@@ -256,17 +256,18 @@ export const ChatWindow: React.FC = () => {
       {/* Top Chat Header */}
       <header className="chat-header">
         <div className="chat-header-inner">
-          <div className="chat-header-left" onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}>
-            <button
-              className="icon-btn mobile-back-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                setMobileView('list');
-              }}
-            >
-              {lang === 'fa' ? <ArrowRight size={21} /> : <ArrowLeft size={21} />}
-            </button>
+          <button
+            className="icon-btn mobile-back-btn"
+            onClick={() => setMobileView('list')}
+            aria-label="Back"
+          >
+            {lang === 'fa' ? <ArrowRight size={22} /> : <ArrowLeft size={22} />}
+          </button>
 
+          <div
+            className="chat-header-profile"
+            onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}
+          >
             <Avatar
               name={displayName}
               url={chat.avatarUrl}
@@ -286,10 +287,10 @@ export const ChatWindow: React.FC = () => {
             {chat.type === 'private' && chat.peer && (
               <>
                 <button className="icon-btn" onClick={() => initiateCall('voice')} title={t(lang, 'voiceCall')}>
-                  <Phone size={20} />
+                  <Phone size={19} />
                 </button>
                 <button className="icon-btn" onClick={() => initiateCall('video')} title={t(lang, 'videoCall')}>
-                  <Video size={20} />
+                  <Video size={19} />
                 </button>
               </>
             )}
@@ -298,14 +299,14 @@ export const ChatWindow: React.FC = () => {
               onClick={() => setRightDrawer(rightDrawer === 'search' ? 'none' : 'search')}
               title={t(lang, 'searchInChat')}
             >
-              <Search size={20} />
+              <Search size={19} />
             </button>
             <button
               className={`icon-btn chat-info-btn ${rightDrawer === 'info' ? 'accent' : ''}`}
               onClick={() => setRightDrawer(rightDrawer === 'info' ? 'none' : 'info')}
               title={t(lang, 'info')}
             >
-              <Info size={20} />
+              <Info size={19} />
             </button>
           </div>
         </div>
@@ -342,8 +343,9 @@ export const ChatWindow: React.FC = () => {
       {/* Messages List */}
       <div ref={scrollRef} className="messages-scroll" onScroll={handleScroll}>
         <div className="messages-inner">
+          <div className="messages-spacer" />
           {messages.length === 0 ? (
-            <div className="system-msg" style={{ marginTop: 40 }}>
+            <div className="system-msg" style={{ marginBottom: 24 }}>
               {t(lang, 'noMessagesYet')}
             </div>
           ) : (
@@ -374,21 +376,7 @@ export const ChatWindow: React.FC = () => {
       {showScrollBottom && (
         <button
           onClick={() => scrollToBottom(true)}
-          style={{
-            position: 'absolute',
-            bottom: 84,
-            insetInlineEnd: 20,
-            width: 44,
-            height: 44,
-            borderRadius: '50%',
-            background: 'var(--bg-modal)',
-            border: '1px solid var(--border-subtle)',
-            boxShadow: 'var(--shadow)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 12,
-          }}
+          className="scroll-bottom-fab"
         >
           <ArrowDown size={20} />
         </button>

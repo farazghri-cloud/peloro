@@ -68,14 +68,40 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api/calls', callRoutes);
 app.use('/api/admin', adminRoutes);
 
-// Serve built frontend in production
+// Serve built frontend in production (never cache index.html / sw.js / manifest.json so PWA updates instantly!)
 if (fs.existsSync(config.clientDistDir)) {
-  app.use(express.static(config.clientDistDir, { maxAge: '1d' }));
+  app.use(
+    '/assets',
+    express.static(path.join(config.clientDistDir, 'assets'), {
+      maxAge: '30d',
+      immutable: true,
+    })
+  );
+  app.use(
+    express.static(config.clientDistDir, {
+      setHeaders: (res, filePath) => {
+        if (
+          filePath.endsWith('.html') ||
+          filePath.endsWith('sw.js') ||
+          filePath.endsWith('manifest.json')
+        ) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('Expires', '0');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+        }
+      },
+    })
+  );
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.startsWith('/socket.io')) {
       next();
       return;
     }
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.sendFile(path.join(config.clientDistDir, 'index.html'));
   });
 }

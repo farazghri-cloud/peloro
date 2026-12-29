@@ -97,20 +97,21 @@ export const AuthScreen: React.FC = () => {
   return (
     <div
       style={{
-        height: '100vh',
+        height: 'var(--app-height, 100dvh)',
         width: '100vw',
+        overflowY: 'auto',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         background: 'radial-gradient(circle at 50% 0%, #1c3147 0%, var(--bg-app) 65%)',
-        padding: 16,
+        padding: 'calc(56px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))',
         position: 'relative',
       }}
     >
       <button
         onClick={() => setLang(lang === 'fa' ? 'en' : 'fa')}
         className="btn-secondary"
-        style={{ position: 'absolute', top: 18, insetInlineEnd: 18 }}
+        style={{ position: 'fixed', top: 'calc(14px + env(safe-area-inset-top))', insetInlineEnd: 16, zIndex: 10 }}
       >
         <Globe size={16} />
         {lang === 'fa' ? 'English' : 'فارسی'}
