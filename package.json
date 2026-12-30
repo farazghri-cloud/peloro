@@ -1,7 +1,7 @@
 {
   "name": "peloro",
   "version": "1.0.0",
-  "description": "Peloro — Self-hosted Telegram-like Messenger with Voice, Video Notes, and WebRTC Voice/Video Calls",
+  "description": "Peloro — Self-hosted Real-Time Web Messenger with Voice, Video Notes, Stories, and WebRTC Calls",
   "private": true,
   "scripts": {
     "install:all": "npm --prefix server install && npm --prefix client install",

@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import crypto from 'crypto';
 import { config } from '../config';
-import { queryAll, queryOne, sanitizeUser } from '../db/database';
+import { queryAll, queryOne, sanitizeUserForViewer } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 
 const router = Router();
@@ -19,7 +19,7 @@ router.get('/', (req: AuthRequest, res: Response) => {
   const calls = rows.map((c) => {
     const isOutgoing = c.caller_id === req.userId;
     const peerId = isOutgoing ? c.callee_id : c.caller_id;
-    const peer = sanitizeUser(queryOne('SELECT * FROM users WHERE id = ?', peerId));
+    const peer = sanitizeUserForViewer(queryOne('SELECT * FROM users WHERE id = ?', peerId), req.userId);
     return {
       id: c.id,
       chatId: c.chat_id,

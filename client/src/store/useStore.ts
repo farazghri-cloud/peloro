@@ -171,6 +171,15 @@ function sortChats(chats: Chat[]): Chat[] {
 
 function summarizeMessageForNotification(msg: Message, lang: LangCode, showPreview: boolean): string {
   if (!showPreview) return lang === 'fa' ? 'پیام جدید' : 'New message';
+  if (msg.metadata?.viewOnce) {
+    return msg.type === 'video'
+      ? lang === 'fa'
+        ? '🔥 ویدیو یک‌بارمصرف'
+        : '🔥 View-once video'
+      : lang === 'fa'
+        ? '🔥 عکس یک‌بارمصرف'
+        : '🔥 View-once photo';
+  }
   if (msg.type === 'voice') return lang === 'fa' ? '🎙️ پیام صوتی' : '🎙️ Voice message';
   if (msg.type === 'video_note') return lang === 'fa' ? '⭕ ویدیو مسیج' : '⭕ Video message';
   if (msg.type === 'image') return lang === 'fa' ? '🖼️ تصویر' : '🖼️ Photo';

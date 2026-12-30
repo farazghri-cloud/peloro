@@ -177,7 +177,7 @@ configure_systemd() {
 
   cat > /etc/systemd/system/peloro.service <<EOF
 [Unit]
-Description=Peloro Telegram-like Messenger
+Description=Peloro Self-Hosted Real-Time Messenger
 After=network-online.target
 Wants=network-online.target
 

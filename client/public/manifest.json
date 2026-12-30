@@ -1,7 +1,7 @@
 {
   "name": "Peloro Messenger",
   "short_name": "Peloro",
-  "description": "Fast, private Telegram-like messenger with voice, video notes, and calls",
+  "description": "Fast, private self-hosted messenger with voice, video notes, stories, and WebRTC calls",
   "id": "/",
   "start_url": "/?source=pwa",
   "scope": "/",

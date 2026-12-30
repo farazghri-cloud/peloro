@@ -112,6 +112,9 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
 }
 
 function summarizeBody(msg: any): string {
+  if (msg.metadata?.viewOnce) {
+    return msg.type === 'video' ? '🔥 ویدیو یک‌بارمصرف' : '🔥 عکس یک‌بارمصرف';
+  }
   switch (msg.type) {
     case 'voice':
       return '🎙️ پیام صوتی';

@@ -48,16 +48,21 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Serve uploaded media (with explicit audio/mp4 MIME & byte-range support for iOS Safari voice playback)
+// Serve uploaded media (with explicit audio/mp4 MIME, byte-range support, and XSS attachment safety)
+const UNSAFE_INLINE_EXTS = new Set(['.html', '.htm', '.xhtml', '.svg', '.js', '.mjs', '.xml']);
 app.use(
   '/uploads',
   express.static(config.uploadDir, {
     maxAge: '7d',
     setHeaders: (res, filePath) => {
       res.setHeader('Accept-Ranges', 'bytes');
-      if (filePath.endsWith('.m4a')) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      const ext = path.extname(filePath).toLowerCase();
+      if (UNSAFE_INLINE_EXTS.has(ext)) {
+        res.setHeader('Content-Disposition', 'attachment');
+      } else if (ext === '.m4a') {
         res.setHeader('Content-Type', 'audio/mp4');
-      } else if (filePath.endsWith('.ogg')) {
+      } else if (ext === '.ogg') {
         res.setHeader('Content-Type', 'audio/ogg');
       }
     },
@@ -119,6 +124,20 @@ if (fs.existsSync(config.clientDistDir)) {
     res.sendFile(path.join(config.clientDistDir, 'index.html'));
   });
 }
+
+// Global JSON error handler (handles Multer upload size limits & malformed JSON cleanly)
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err?.code === 'LIMIT_FILE_SIZE') {
+    res.status(413).json({ error: `File too large (max ${config.maxUploadMb} MB)` });
+    return;
+  }
+  if (err?.type === 'entity.parse.failed') {
+    res.status(400).json({ error: 'Invalid JSON request body' });
+    return;
+  }
+  console.error('Unhandled server error:', err);
+  res.status(err?.status || 500).json({ error: err?.message || 'Internal server error' });
+});
 
 // Periodically clean expired disappearing messages & 24h stories
 setInterval(() => {

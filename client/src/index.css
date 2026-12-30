@@ -2727,13 +2727,13 @@ a:hover {
 }
 
 .peek-bubble.out {
-  background: var(--bubble-out-bg, var(--bubble-out));
-  color: var(--bubble-out-text, var(--text-primary));
+  background: var(--bg-bubble-out);
+  color: var(--text-primary);
   border-bottom-right-radius: 5px;
 }
 
 .peek-bubble.in {
-  background: var(--bubble-in);
+  background: var(--bg-bubble-in);
   color: var(--text-primary);
   border-bottom-left-radius: 5px;
 }
@@ -2887,7 +2887,7 @@ a:hover {
 /* Floating Action Sheet Directly Underneath Preview */
 .chat-peek-menu {
   width: min(76%, 260px);
-  background: var(--bg-modal-glass, var(--bg-modal));
+  background: var(--bg-modal);
   backdrop-filter: blur(26px) saturate(175%);
   -webkit-backdrop-filter: blur(26px) saturate(175%);
   border: 1px solid rgba(255, 255, 255, 0.14);

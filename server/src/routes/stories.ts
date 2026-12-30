@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
+import { queryAll, queryOne, runQuery, sanitizeUserForViewer } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { emitToUser, formatChatForUser, formatMessage, getSocketServer } from '../services/chatHelper';
 import { sendMessagePushNotifications } from '../services/pushService';
@@ -37,7 +37,7 @@ router.get('/', (req: AuthRequest, res: Response) => {
   for (const r of rows) {
     let grp = groupsMap.get(r.user_id);
     if (!grp) {
-      const u = sanitizeUser(queryOne('SELECT * FROM users WHERE id = ?', r.user_id));
+      const u = sanitizeUserForViewer(queryOne('SELECT * FROM users WHERE id = ?', r.user_id), req.userId);
       if (!u) continue;
       grp = { user: u, stories: [], hasUnseen: false, latestAt: 0 };
       groupsMap.set(r.user_id, grp);
@@ -166,7 +166,7 @@ router.get('/:id/viewers', (req: AuthRequest, res: Response) => {
 
   res.json({
     viewers: rows.map((r) => ({
-      ...sanitizeUser(r),
+      ...sanitizeUserForViewer(r, req.userId),
       viewedAt: r.viewed_at,
     })),
   });

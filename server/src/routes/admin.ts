@@ -129,8 +129,30 @@ router.delete('/users/:id', (req: AuthRequest, res: Response) => {
     res.status(400).json({ error: 'Cannot delete your own admin account' });
     return;
   }
+
+  // Find private DM peers before deletion so they update live to "Deleted Account"
+  const dmPeers = queryAll<{ chat_id: string; peer_id: string }>(
+    `SELECT c.id AS chat_id, cm2.user_id AS peer_id
+     FROM chats c
+     JOIN chat_members cm1 ON cm1.chat_id = c.id AND cm1.user_id = ?
+     JOIN chat_members cm2 ON cm2.chat_id = c.id AND cm2.user_id != ?
+     WHERE c.type = 'private'`,
+    targetId,
+    targetId
+  );
+
+  emitToUser(targetId, 'account:banned', { reason: 'Account deleted by administrator' });
+  runQuery("DELETE FROM chats WHERE type = 'saved' AND owner_id = ?", targetId);
   runQuery('DELETE FROM sessions WHERE user_id = ?', targetId);
   runQuery('DELETE FROM users WHERE id = ?', targetId);
+
+  for (const row of dmPeers) {
+    const updatedChat = formatChatForUser(row.chat_id, row.peer_id);
+    if (updatedChat) {
+      emitToUser(row.peer_id, 'chat:updated', updatedChat);
+    }
+  }
+
   res.json({ ok: true });
 });
 

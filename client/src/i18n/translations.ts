@@ -3,7 +3,7 @@ import { LangCode } from '../types';
 export const translations: Record<LangCode, Record<string, string>> = {
   fa: {
     appName: 'Peloro',
-    tagline: 'پیام‌رسان سریع، امن و شبیه تلگرام',
+    tagline: 'پیام‌رسان سریع، امن و مدرن',
     login: 'ورود به حساب',
     register: 'ساخت حساب جدید',
     username: 'آیدی (نام کاربری)',
@@ -252,7 +252,7 @@ export const translations: Record<LangCode, Record<string, string>> = {
   },
   en: {
     appName: 'Peloro',
-    tagline: 'Fast, secure Telegram-like messenger',
+    tagline: 'Fast, secure, modern web messenger',
     login: 'Sign In',
     register: 'Create Account',
     username: 'ID (@username)',

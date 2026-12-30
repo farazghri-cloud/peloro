@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
+import { queryAll, queryOne, runQuery, sanitizeUserForViewer } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { emitToChat, emitToUser, formatMessage } from '../services/chatHelper';
 import { sendMessagePushNotifications } from '../services/pushService';
@@ -735,16 +735,19 @@ router.get('/messages/:messageId/comments', (req: AuthRequest, res: Response) =>
       userId: r.user_id,
       content: r.content,
       createdAt: r.created_at,
-      sender: sanitizeUser({
-        id: r.user_id,
-        username: r.username,
-        display_name: r.display_name,
-        avatar_url: r.avatar_url,
-        avatar_color: r.avatar_color,
-        is_admin: r.is_admin,
-        verified: r.verified,
-        status_emoji: r.status_emoji,
-      }),
+      sender: sanitizeUserForViewer(
+        {
+          id: r.user_id,
+          username: r.username,
+          display_name: r.display_name,
+          avatar_url: r.avatar_url,
+          avatar_color: r.avatar_color,
+          is_admin: r.is_admin,
+          verified: r.verified,
+          status_emoji: r.status_emoji,
+        },
+        req.userId
+      ),
     })),
   });
 });
@@ -785,24 +788,31 @@ router.post('/messages/:messageId/comments', (req: AuthRequest, res: Response) =
     now
   );
 
-  const sender = sanitizeUser(queryOne('SELECT * FROM users WHERE id = ?', req.userId));
-  const comment = {
+  const senderRow = queryOne('SELECT * FROM users WHERE id = ?', req.userId);
+  const baseComment = {
     id,
     messageId,
     chatId: msg.chat_id,
     userId: req.userId,
     content,
     createdAt: now,
-    sender,
   };
 
   const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', msg.chat_id);
   for (const m of members) {
-    emitToUser(m.user_id, 'comment:new', comment);
+    emitToUser(m.user_id, 'comment:new', {
+      ...baseComment,
+      sender: sanitizeUserForViewer(senderRow, m.user_id),
+    });
     emitToUser(m.user_id, 'message:updated', formatMessage(msg, m.user_id));
   }
 
-  res.status(201).json({ comment });
+  res.status(201).json({
+    comment: {
+      ...baseComment,
+      sender: sanitizeUserForViewer(senderRow, req.userId),
+    },
+  });
 });
 
 router.delete('/comments/:commentId', (req: AuthRequest, res: Response) => {
