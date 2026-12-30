@@ -4,6 +4,7 @@ import { queryAll, queryOne, runQuery, sanitizeUserForViewer } from '../db/datab
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { emitToUser, formatChatForUser, formatMessage, getSocketServer } from '../services/chatHelper';
 import { sendMessagePushNotifications } from '../services/pushService';
+import { safeDeleteUploadIfUnused } from '../services/mediaStorage';
 
 const router = Router();
 router.use(authMiddleware);
@@ -301,6 +302,7 @@ router.delete('/:id', (req: AuthRequest, res: Response) => {
     return;
   }
   runQuery('DELETE FROM stories WHERE id = ?', id);
+  if (story.media_url) safeDeleteUploadIfUnused(story.media_url);
   getSocketServer()?.emit('stories:updated', { userId: story.user_id });
   res.json({ ok: true });
 });

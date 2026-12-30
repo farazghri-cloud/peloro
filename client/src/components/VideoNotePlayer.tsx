@@ -1,20 +1,60 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX, Play } from 'lucide-react';
 import { formatDuration } from '../lib/format';
+import { api } from '../lib/api';
+import { MediaE2EInfo, fetchAndDecryptMedia, memoryBlobCache } from '../lib/mediaCrypto';
 
 interface VideoNotePlayerProps {
   src: string;
   duration: number;
+  e2e?: MediaE2EInfo;
+  messageId?: string;
+  isMine?: boolean;
 }
 
-export const VideoNotePlayer: React.FC<VideoNotePlayerProps> = ({ src, duration }) => {
+export const VideoNotePlayer: React.FC<VideoNotePlayerProps> = ({
+  src,
+  duration,
+  e2e,
+  messageId,
+  isMine,
+}) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [resolvedSrc, setResolvedSrc] = useState<string>(
+    memoryBlobCache.get(src)?.url || (!e2e ? src : '')
+  );
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const [progress, setProgress] = useState(0);
   const [current, setCurrent] = useState(0);
   const [total, setTotal] = useState(duration || 0);
+
+  useEffect(() => {
+    if (!src) return;
+    if (!e2e) {
+      setResolvedSrc(src);
+      return;
+    }
+    const mem = memoryBlobCache.get(src);
+    if (mem) {
+      setResolvedSrc(mem.url);
+      return;
+    }
+    let cancelled = false;
+    fetchAndDecryptMedia(src, e2e)
+      .then((entry) => {
+        if (cancelled) return;
+        setResolvedSrc(entry.url);
+        if (!isMine && messageId) {
+          api.post(`/api/messages/${messageId}/media-delivered`).catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [src, Boolean(e2e)]);
 
   const handleToggle = () => {
     const v = videoRef.current;
@@ -46,7 +86,7 @@ export const VideoNotePlayer: React.FC<VideoNotePlayerProps> = ({ src, duration 
     <div className={`video-note-wrap ${expanded ? 'expanded' : ''}`} onClick={handleToggle}>
       <video
         ref={videoRef}
-        src={src}
+        src={resolvedSrc}
         playsInline
         muted={muted}
         className="video-note-video"

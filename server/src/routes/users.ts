@@ -11,6 +11,7 @@ import {
 } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { broadcastUserPresence, emitToUser, formatChatForUser, getSocketServer } from '../services/chatHelper';
+import { safeDeleteUploadIfUnused } from '../services/mediaStorage';
 
 function getUserPhotosFormatted(userId: string) {
   return queryAll<any>(
@@ -397,6 +398,8 @@ router.delete('/me/photos/:photoId', (req: AuthRequest, res: Response) => {
     runQuery('UPDATE users SET avatar_url = ? WHERE id = ?', nextMainUrl, req.userId);
     getSocketServer()?.emit('user:avatar', { userId: req.userId, avatarUrl: nextMainUrl });
   }
+
+  if (photo.url) safeDeleteUploadIfUnused(photo.url);
 
   const updated = queryOne('SELECT * FROM users WHERE id = ?', req.userId);
   res.json({

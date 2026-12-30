@@ -27,6 +27,7 @@ import { api } from '../lib/api';
 import { Chat, Message, User } from '../types';
 import { Avatar } from './Avatar';
 import { AdminStar } from './AdminStar';
+import { DecryptedImageThumb } from './MediaCard';
 import { formatChatDate, formatFileSize, formatLastSeen } from '../lib/format';
 
 export const RightDrawer: React.FC = () => {
@@ -794,12 +795,11 @@ export const RightDrawer: React.FC = () => {
           {mediaTab === 'photos' ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
               {mediaItems.map((m) => (
-                <img
+                <DecryptedImageThumb
                   key={m.id}
                   src={m.mediaUrl}
-                  alt=""
-                  onClick={() => setLightboxUrl(m.mediaUrl)}
-                  style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 6, cursor: 'pointer' }}
+                  e2e={m.metadata?.e2e}
+                  onClick={(resolvedUrl) => setLightboxUrl(resolvedUrl)}
                 />
               ))}
             </div>

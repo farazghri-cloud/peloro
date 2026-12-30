@@ -5,6 +5,7 @@ import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { emitToChat, emitToUser, formatMessage } from '../services/chatHelper';
 import { sendMessagePushNotifications } from '../services/pushService';
 import { extractFirstUrl, fetchLinkPreview } from '../services/linkPreview';
+import { getMediaRetentionMode, safeDeleteUploadIfUnused } from '../services/mediaStorage';
 
 function enrichMessageLinkPreview(messageId: string, chatId: string, text: string) {
   const url = extractFirstUrl(text);
@@ -304,6 +305,7 @@ router.delete('/messages/:messageId', (req: AuthRequest, res: Response) => {
 
   if (forEveryone && (msg.sender_id === req.userId || membership.role === 'owner' || membership.role === 'admin')) {
     runQuery('UPDATE messages SET is_deleted = 1, is_pinned = 0, updated_at = ? WHERE id = ?', Date.now(), messageId);
+    if (msg.media_url) safeDeleteUploadIfUnused(msg.media_url);
     emitToChat(msg.chat_id, 'message:deleted', { chatId: msg.chat_id, messageId, forEveryone: true });
   } else {
     let deletedFor: string[] = [];
@@ -558,6 +560,7 @@ router.post('/messages/batch-delete', (req: AuthRequest, res: Response) => {
 
     if (forEveryone && (msg.sender_id === req.userId || membership.role === 'owner' || membership.role === 'admin')) {
       runQuery('UPDATE messages SET is_deleted = 1, is_pinned = 0, updated_at = ? WHERE id = ?', Date.now(), messageId);
+      if (msg.media_url) safeDeleteUploadIfUnused(msg.media_url);
       emitToChat(msg.chat_id, 'message:deleted', { chatId: msg.chat_id, messageId, forEveryone: true });
     } else {
       let deletedFor: string[] = [];
@@ -614,10 +617,12 @@ router.post('/messages/:messageId/consume-view-once', (req: AuthRequest, res: Re
   }
 
   const mediaUrl = msg.media_url;
+  const e2e = meta.e2e;
 
-  // Mark as permanently viewed & erase URL from DB so it cannot be reopened again
+  // Mark as permanently viewed & erase URL + encryption key from DB so it cannot be reopened again
   meta.viewedOnce = true;
   meta.viewedAt = Date.now();
+  delete meta.e2e;
   runQuery(
     'UPDATE messages SET metadata = ?, media_url = ?, updated_at = ? WHERE id = ?',
     JSON.stringify(meta),
@@ -626,14 +631,76 @@ router.post('/messages/:messageId/consume-view-once', (req: AuthRequest, res: Re
     messageId
   );
 
+  // Failsafe: permanently wipe View-Once ciphertext file from disk within 30s even if client disconnects
+  if (mediaUrl) {
+    setTimeout(() => {
+      safeDeleteUploadIfUnused(mediaUrl, true);
+    }, 30_000);
+  }
+
   const updated = queryOne('SELECT * FROM messages WHERE id = ?', messageId);
   const members = queryAll<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = ?', msg.chat_id);
   for (const m of members) {
     emitToUser(m.user_id, 'message:updated', formatMessage(updated, m.user_id));
   }
 
-  // Return mediaUrl once to the viewer so the open viewer modal can display it for this single viewing
-  res.json({ ok: true, mediaUrl, message: formatMessage(updated, req.userId) });
+  // Return mediaUrl + e2e key once to the viewer so the open viewer modal can decrypt it in RAM
+  res.json({ ok: true, mediaUrl, e2e, message: formatMessage(updated, req.userId) });
+});
+
+// Called immediately after View-Once client fetches & decrypts media into RAM -> instant disk wipe!
+router.post('/messages/:messageId/purge-view-once', (req: AuthRequest, res: Response) => {
+  const messageId = String(req.params.messageId);
+  const mediaUrl = String(req.body?.mediaUrl || '');
+  const msg = queryOne<any>('SELECT chat_id, metadata FROM messages WHERE id = ?', messageId);
+  if (!msg) {
+    res.json({ ok: true });
+    return;
+  }
+  const membership = queryOne(
+    'SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?',
+    msg.chat_id,
+    req.userId
+  );
+  if (!membership) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+  if (mediaUrl.startsWith('/uploads/')) {
+    safeDeleteUploadIfUnused(mediaUrl, true);
+  }
+  res.json({ ok: true });
+});
+
+// Called when recipient downloads & caches encrypted chat media locally.
+// In Zero-Retention ('delivery') mode, private chat media is immediately wiped from server disk!
+router.post('/messages/:messageId/media-delivered', (req: AuthRequest, res: Response) => {
+  const messageId = String(req.params.messageId);
+  if (getMediaRetentionMode() !== 'delivery') {
+    res.json({ ok: true, purged: false });
+    return;
+  }
+  const msg = queryOne<any>('SELECT id, chat_id, sender_id, media_url FROM messages WHERE id = ? AND is_deleted = 0', messageId);
+  if (!msg || !msg.media_url || msg.sender_id === req.userId) {
+    res.json({ ok: true, purged: false });
+    return;
+  }
+  const membership = queryOne(
+    'SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?',
+    msg.chat_id,
+    req.userId
+  );
+  if (!membership) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+  const chat = queryOne<{ type: string }>('SELECT type FROM chats WHERE id = ?', msg.chat_id);
+  if (chat?.type !== 'private') {
+    res.json({ ok: true, purged: false });
+    return;
+  }
+  const purged = safeDeleteUploadIfUnused(msg.media_url, true);
+  res.json({ ok: true, purged });
 });
 
 router.post('/polls/:pollId/vote', (req: AuthRequest, res: Response) => {

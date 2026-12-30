@@ -23,6 +23,7 @@ import { EFFECT_OPTIONS } from './MessageEffectsOverlay';
 import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
 import { api } from '../lib/api';
+import { uploadEncryptedMedia } from '../lib/mediaCrypto';
 import { getSocket } from '../lib/socket';
 import { sounds } from '../lib/sounds';
 import { BUILTIN_STICKERS, EMOJI_CATEGORIES, StickerItem } from '../lib/stickers';
@@ -334,9 +335,14 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
         setUploadProgressText(
           lang === 'fa' ? `در حال ارسال ${i + 1} از ${total}...` : `Sending ${i + 1} of ${total}...`
         );
-        const uploaded = await api.upload(item.file, item.file.name);
         const isLast = i === total - 1;
         const canBeViewOnce = viewOnce && (item.kind === 'image' || item.kind === 'video');
+        const uploaded = await uploadEncryptedMedia(item.file, item.file.name, {
+          skipLocalCache: canBeViewOnce,
+        });
+        const meta: Record<string, any> = {};
+        if (canBeViewOnce) meta.viewOnce = true;
+        if (uploaded.e2e) meta.e2e = uploaded.e2e;
         await api.post(`/api/chats/${chat.id}/messages`, {
           type: item.kind,
           content: isLast ? mediaCaption.trim() : '',
@@ -344,7 +350,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
           mediaName: uploaded.name,
           mediaSize: uploaded.size,
           mediaMime: uploaded.mime,
-          metadata: canBeViewOnce ? { viewOnce: true } : {},
+          metadata: meta,
           replyToId: i === 0 ? replyToMessage?.id || '' : '',
         });
       }
@@ -631,7 +637,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
             : mimeLower.includes('wav')
               ? 'wav'
               : 'webm';
-      const uploaded = await api.upload(blob, `voice-${Date.now()}.${ext}`);
+      const uploaded = await uploadEncryptedMedia(blob, `voice-${Date.now()}.${ext}`);
       await api.post(`/api/chats/${chat.id}/messages`, {
         type: 'voice',
         mediaUrl: uploaded.url,
@@ -640,6 +646,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
         mediaMime: uploaded.mime,
         mediaDuration: Math.max(0.5, Number(duration.toFixed(1))),
         mediaWaveform: waveform,
+        metadata: uploaded.e2e ? { e2e: uploaded.e2e } : {},
         replyToId: replyToMessage?.id || '',
       });
       setReplyTo(null);
@@ -700,7 +707,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
     setUploading(true);
     try {
       const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
-      const uploaded = await api.upload(blob, `videonote-${Date.now()}.${ext}`);
+      const uploaded = await uploadEncryptedMedia(blob, `videonote-${Date.now()}.${ext}`);
       await api.post(`/api/chats/${chat.id}/messages`, {
         type: 'video_note',
         mediaUrl: uploaded.url,
@@ -708,6 +715,7 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({ chat }) => {
         mediaSize: uploaded.size,
         mediaMime: uploaded.mime,
         mediaDuration: duration,
+        metadata: uploaded.e2e ? { e2e: uploaded.e2e } : {},
         replyToId: replyToMessage?.id || '',
       });
       setReplyTo(null);

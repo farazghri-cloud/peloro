@@ -23,6 +23,7 @@ import { Chat, Message } from '../types';
 import { useStore } from '../store/useStore';
 import { t } from '../i18n/translations';
 import { api } from '../lib/api';
+import { memoryBlobCache } from '../lib/mediaCrypto';
 import { formatDateDivider, formatDuration, formatFileSize, formatLastSeen, formatTime } from '../lib/format';
 import { Avatar } from './Avatar';
 import { AdminStar } from './AdminStar';
@@ -280,19 +281,37 @@ export const ChatPeekOverlay: React.FC = () => {
     }
 
     if (m.type === 'image' && m.mediaUrl) {
+      const cached = memoryBlobCache.get(m.mediaUrl)?.url;
+      if (m.metadata?.e2e && !cached) {
+        return (
+          <div className="peek-media-pill">
+            <span>🔒 🖼️</span>
+            <span>{m.content || t(lang, 'photo')}</span>
+          </div>
+        );
+      }
       return (
         <div className="peek-media-box">
-          <img src={m.mediaUrl} alt={m.content || 'photo'} loading="lazy" />
+          <img src={cached || m.mediaUrl} alt={m.content || 'photo'} loading="lazy" />
           {m.content && <div className="peek-caption">{renderPeekFormattedText(m.content)}</div>}
         </div>
       );
     }
 
     if (m.type === 'video' && m.mediaUrl) {
+      const cached = memoryBlobCache.get(m.mediaUrl)?.url;
+      if (m.metadata?.e2e && !cached) {
+        return (
+          <div className="peek-media-pill">
+            <span>🔒 🎬</span>
+            <span>{m.content || t(lang, 'video')}</span>
+          </div>
+        );
+      }
       return (
         <div className="peek-media-box">
           <div className="peek-video-thumb">
-            <video src={m.mediaUrl} preload="metadata" muted playsInline />
+            <video src={cached || m.mediaUrl} preload="metadata" muted playsInline />
             <span className="peek-play-badge">
               <Play size={16} fill="#fff" color="#fff" />
             </span>
@@ -303,10 +322,11 @@ export const ChatPeekOverlay: React.FC = () => {
     }
 
     if (m.type === 'video_note') {
+      const cached = m.mediaUrl ? memoryBlobCache.get(m.mediaUrl)?.url : undefined;
       return (
         <div className="peek-video-note">
-          {m.mediaUrl ? (
-            <video src={m.mediaUrl} preload="metadata" muted playsInline />
+          {(cached || (!m.metadata?.e2e && m.mediaUrl)) ? (
+            <video src={cached || m.mediaUrl} preload="metadata" muted playsInline />
           ) : (
             <Video size={26} color="#fff" />
           )}

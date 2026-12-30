@@ -1,82 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, Check, FileText, Film, Image as ImageIcon, X } from 'lucide-react';
+import { ArrowDown, Check, FileText, Film, Image as ImageIcon, Lock, X } from 'lucide-react';
 import { formatFileSize } from '../lib/format';
 import { useStore } from '../store/useStore';
-
-const MEDIA_CACHE_NAME = 'peloro-media-cache-v1';
-const DOWNLOADED_INDEX_KEY = 'peloro_downloaded_media_v1';
-
-// In-memory Blob URL cache keyed by mediaUrl (src), NOT messageId!
-// Because the server deduplicates uploads by SHA-256, identical files (forwarded OR re-uploaded)
-// share the exact same src and open instantaneously without re-downloading.
-const memoryBlobCache = new Map<string, { url: string; blob: Blob }>();
-
-function loadDownloadedIndex(): Set<string> {
-  try {
-    const raw = localStorage.getItem(DOWNLOADED_INDEX_KEY);
-    if (!raw) return new Set();
-    const arr = JSON.parse(raw);
-    return new Set(Array.isArray(arr) ? arr : []);
-  } catch {
-    return new Set();
-  }
-}
-
-const downloadedIndex = loadDownloadedIndex();
-
-function markUrlDownloaded(src: string) {
-  if (!src) return;
-  if (!downloadedIndex.has(src)) {
-    downloadedIndex.add(src);
-    try {
-      const list = Array.from(downloadedIndex).slice(-500);
-      localStorage.setItem(DOWNLOADED_INDEX_KEY, JSON.stringify(list));
-    } catch {
-      // ignore quota errors
-    }
-  }
-}
-
-function isUrlDownloaded(src: string): boolean {
-  return Boolean(src && (memoryBlobCache.has(src) || downloadedIndex.has(src)));
-}
-
-async function storeInPersistentCache(src: string, blob: Blob) {
-  markUrlDownloaded(src);
-  if (typeof caches === 'undefined') return;
-  try {
-    const cache = await caches.open(MEDIA_CACHE_NAME);
-    const resp = new Response(blob, {
-      headers: { 'Content-Type': blob.type || 'application/octet-stream' },
-    });
-    await cache.put(src, resp);
-  } catch {
-    // ignore cache quota errors
-  }
-}
-
-async function readFromPersistentCache(src: string): Promise<{ url: string; blob: Blob } | null> {
-  const mem = memoryBlobCache.get(src);
-  if (mem) return mem;
-  if (typeof caches === 'undefined') return null;
-  try {
-    const cache = await caches.open(MEDIA_CACHE_NAME);
-    const match = await cache.match(src);
-    if (!match) return null;
-    const blob = await match.blob();
-    const url = URL.createObjectURL(blob);
-    const entry = { url, blob };
-    memoryBlobCache.set(src, entry);
-    return entry;
-  } catch {
-    return null;
-  }
-}
+import { api } from '../lib/api';
+import {
+  MediaE2EInfo,
+  decryptMediaBlob,
+  fetchAndDecryptMedia,
+  isUrlDownloaded,
+  isWebCryptoAvailable,
+  markUrlDownloaded,
+  memoryBlobCache,
+  readFromPersistentCache,
+  storeInPersistentCache,
+} from '../lib/mediaCrypto';
 
 /**
  * Safely saves/shares a downloaded blob without ever navigating the iOS PWA away from Peloro.
  */
-export async function saveMediaSafely(src: string, fileName: string, cachedBlob?: Blob) {
+export async function saveMediaSafely(src: string, fileName: string, cachedBlob?: Blob, e2e?: MediaE2EInfo) {
   try {
     let blob = cachedBlob || memoryBlobCache.get(src)?.blob;
     if (!blob) {
@@ -85,7 +27,8 @@ export async function saveMediaSafely(src: string, fileName: string, cachedBlob?
     }
     if (!blob) {
       const res = await fetch(src);
-      blob = await res.blob();
+      const raw = await res.blob();
+      blob = e2e && isWebCryptoAvailable() ? await decryptMediaBlob(raw, e2e) : raw;
     }
     const file = new File([blob], fileName || 'peloro-file', { type: blob.type || 'application/octet-stream' });
 
@@ -131,7 +74,7 @@ function downloadWithProgress(
         onProgress(xhr.response.size, xhr.response.size);
         resolve(xhr.response as Blob);
       } else {
-        reject(new Error(`HTTP ${xhr.status}`));
+        reject(Object.assign(new Error(`HTTP ${xhr.status}`), { status: xhr.status }));
       }
     };
 
@@ -150,60 +93,116 @@ interface MediaCardProps {
   fileName: string;
   fileSize: number;
   isMine: boolean;
+  e2e?: MediaE2EInfo;
   onOpenLightbox?: (url: string) => void;
 }
 
 export const MediaCard: React.FC<MediaCardProps> = ({
+  messageId,
   type,
   src,
   fileName,
   fileSize,
   isMine,
+  e2e,
   onOpenLightbox,
 }) => {
   const { lang, autoDownloadPhotos, autoDownloadVideos } = useStore();
   const isFa = lang === 'fa';
 
+  const cachedEntry = memoryBlobCache.get(src);
   const alreadyDownloaded = isUrlDownloaded(src);
-  const shouldOpenImmediately =
+  const shouldAutoLoad =
     isMine ||
     alreadyDownloaded ||
     (type === 'image' && autoDownloadPhotos) ||
     (type === 'video' && autoDownloadVideos);
 
-  const [status, setStatus] = useState<'idle' | 'downloading' | 'ready'>(
-    shouldOpenImmediately ? 'ready' : 'idle'
+  // Encrypted media cannot be rendered directly via raw `.enc` URL — it needs cache or download+decrypt first
+  const immediatelyReady = Boolean(cachedEntry || (!e2e && shouldAutoLoad));
+
+  const [status, setStatus] = useState<'idle' | 'downloading' | 'ready' | 'expired'>(
+    immediatelyReady ? 'ready' : 'idle'
   );
-  const [mediaUrl, setMediaUrl] = useState<string>(
-    memoryBlobCache.get(src)?.url || (shouldOpenImmediately ? src : '')
-  );
+  const [mediaUrl, setMediaUrl] = useState<string>(cachedEntry?.url || (!e2e && shouldAutoLoad ? src : ''));
   const [loadedBytes, setLoadedBytes] = useState(0);
   const [totalBytes, setTotalBytes] = useState(fileSize || 0);
   const abortFnRef = useRef<(() => void) | null>(null);
+  const notifiedDeliveredRef = useRef<boolean>(false);
 
-  // If this file was sent by me, remember its URL so forwards/re-sends open instantly too
-  useEffect(() => {
-    if (isMine && src) {
-      markUrlDownloaded(src);
+  const notifyDeliveredOnce = () => {
+    if (isMine || notifiedDeliveredRef.current || !messageId) return;
+    notifiedDeliveredRef.current = true;
+    api.post(`/api/messages/${messageId}/media-delivered`).catch(() => {});
+  };
+
+  const runDownloadAndDecrypt = async () => {
+    const existing = await readFromPersistentCache(src);
+    if (existing) {
+      setMediaUrl(existing.url);
+      setStatus('ready');
+      notifyDeliveredOnce();
+      return;
     }
-  }, [isMine, src]);
 
-  // Hydrate from persistent Cache API when already downloaded so zero network is used
+    setStatus('downloading');
+    setLoadedBytes(0);
+    setTotalBytes(fileSize || 0);
+
+    const { promise, abort } = downloadWithProgress(src, fileSize || 0, (loaded, total) => {
+      setLoadedBytes(loaded);
+      if (total > 0) setTotalBytes(total);
+    });
+    abortFnRef.current = abort;
+
+    try {
+      const rawBlob = await promise;
+      const finalBlob = e2e && isWebCryptoAvailable() ? await decryptMediaBlob(rawBlob, e2e) : rawBlob;
+      const objUrl = URL.createObjectURL(finalBlob);
+      memoryBlobCache.set(src, { url: objUrl, blob: finalBlob });
+      await storeInPersistentCache(src, finalBlob);
+      setMediaUrl(objUrl);
+      setStatus('ready');
+      notifyDeliveredOnce();
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        setStatus('idle');
+      } else if (err?.status === 404 || err?.status === 410) {
+        setStatus('expired');
+      } else if (!e2e) {
+        markUrlDownloaded(src);
+        setMediaUrl(src);
+        setStatus('ready');
+      } else {
+        setStatus('idle');
+      }
+    } finally {
+      abortFnRef.current = null;
+    }
+  };
+
+  // Hydrate from persistent Cache API (or auto-download & decrypt when appropriate)
   useEffect(() => {
-    if (!shouldOpenImmediately || !src) return;
-    setStatus('ready');
+    if (!src) return;
     let cancelled = false;
     readFromPersistentCache(src).then((entry) => {
-      if (!cancelled && entry) {
+      if (cancelled) return;
+      if (entry) {
         setMediaUrl(entry.url);
-      } else if (!cancelled) {
-        setMediaUrl(src);
+        setStatus('ready');
+      } else if (shouldAutoLoad) {
+        if (e2e) {
+          runDownloadAndDecrypt();
+        } else {
+          setMediaUrl(src);
+          setStatus('ready');
+        }
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [shouldOpenImmediately, src]);
+  }, [shouldAutoLoad, src, Boolean(e2e)]);
 
   useEffect(() => {
     return () => {
@@ -220,49 +219,27 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       setLoadedBytes(0);
       return;
     }
-
-    // Check local persistent cache first just in case another chat just downloaded it
-    const existing = await readFromPersistentCache(src);
-    if (existing) {
-      setMediaUrl(existing.url);
-      setStatus('ready');
-      return;
-    }
-
-    setStatus('downloading');
-    setLoadedBytes(0);
-    setTotalBytes(fileSize || 0);
-
-    const { promise, abort } = downloadWithProgress(src, fileSize || 0, (loaded, total) => {
-      setLoadedBytes(loaded);
-      if (total > 0) setTotalBytes(total);
-    });
-    abortFnRef.current = abort;
-
-    try {
-      const blob = await promise;
-      const objUrl = URL.createObjectURL(blob);
-      memoryBlobCache.set(src, { url: objUrl, blob });
-      await storeInPersistentCache(src, blob);
-      setMediaUrl(objUrl);
-      setStatus('ready');
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        setStatus('idle');
-      } else {
-        markUrlDownloaded(src);
-        setMediaUrl(src);
-        setStatus('ready');
-      }
-    } finally {
-      abortFnRef.current = null;
-    }
+    await runDownloadAndDecrypt();
   };
 
   const progress = totalBytes > 0 ? Math.min(1, loadedBytes / totalBytes) : 0;
   const radius = 25;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - Math.max(0.06, progress));
+
+  if (status === 'expired') {
+    return (
+      <div className="tg-media-placeholder" style={{ cursor: 'default', opacity: 0.72 }}>
+        <div className="tg-media-size-pill">
+          <Lock size={12} />
+          <span>{isFa ? 'از سرور پاک شده' : 'Purged from server'}</span>
+        </div>
+        <div className="tg-media-hint" style={{ padding: '0 12px', textAlign: 'center' }}>
+          {isFa ? 'این رسانه برای حفظ حریم خصوصی از سرور حذف شده است' : 'Media removed from server for privacy'}
+        </div>
+      </div>
+    );
+  }
 
   if (status !== 'ready') {
     const sizeText =
@@ -282,6 +259,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
         tabIndex={0}
       >
         <div className="tg-media-size-pill" dir="ltr">
+          {e2e && <Lock size={11} />}
           {type === 'video' ? <Film size={12} /> : <ImageIcon size={12} />}
           <span>{sizeText}</span>
         </div>
@@ -327,7 +305,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     );
   }
 
-  const resolvedUrl = mediaUrl || src;
+  const resolvedUrl = mediaUrl || (!e2e ? src : '');
 
   if (type === 'image') {
     return (
@@ -369,27 +347,36 @@ interface FileCardProps {
   fileName: string;
   fileSize: number;
   isMine: boolean;
+  e2e?: MediaE2EInfo;
 }
 
 export const FileCard: React.FC<FileCardProps> = ({
+  messageId,
   src,
   fileName,
   fileSize,
   isMine,
+  e2e,
 }) => {
   const { lang } = useStore();
   const isFa = lang === 'fa';
 
-  const [status, setStatus] = useState<'idle' | 'downloading' | 'ready'>(
-    isMine || isUrlDownloaded(src) ? 'ready' : 'idle'
+  const [status, setStatus] = useState<'idle' | 'downloading' | 'ready' | 'expired'>(
+    memoryBlobCache.has(src) || (!e2e && (isMine || isUrlDownloaded(src))) ? 'ready' : 'idle'
   );
   const [loadedBytes, setLoadedBytes] = useState(0);
   const [totalBytes, setTotalBytes] = useState(fileSize || 0);
   const abortFnRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (isMine && src) markUrlDownloaded(src);
-  }, [isMine, src]);
+    let cancelled = false;
+    readFromPersistentCache(src).then((entry) => {
+      if (!cancelled && entry) setStatus('ready');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
 
   useEffect(() => {
     return () => {
@@ -399,6 +386,7 @@ export const FileCard: React.FC<FileCardProps> = ({
 
   const handleClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (status === 'expired') return;
 
     if (status === 'downloading') {
       abortFnRef.current?.();
@@ -410,7 +398,7 @@ export const FileCard: React.FC<FileCardProps> = ({
 
     if (status === 'ready') {
       const entry = await readFromPersistentCache(src);
-      await saveMediaSafely(entry?.url || src, fileName, entry?.blob);
+      await saveMediaSafely(entry?.url || src, fileName, entry?.blob, e2e);
       return;
     }
 
@@ -431,13 +419,18 @@ export const FileCard: React.FC<FileCardProps> = ({
     abortFnRef.current = abort;
 
     try {
-      const blob = await promise;
-      const objUrl = URL.createObjectURL(blob);
-      memoryBlobCache.set(src, { url: objUrl, blob });
-      await storeInPersistentCache(src, blob);
+      const rawBlob = await promise;
+      const finalBlob = e2e && isWebCryptoAvailable() ? await decryptMediaBlob(rawBlob, e2e) : rawBlob;
+      const objUrl = URL.createObjectURL(finalBlob);
+      memoryBlobCache.set(src, { url: objUrl, blob: finalBlob });
+      await storeInPersistentCache(src, finalBlob);
       setStatus('ready');
-    } catch {
-      setStatus('idle');
+      if (!isMine && messageId) {
+        api.post(`/api/messages/${messageId}/media-delivered`).catch(() => {});
+      }
+    } catch (err: any) {
+      if (err?.status === 404 || err?.status === 410) setStatus('expired');
+      else setStatus('idle');
     } finally {
       abortFnRef.current = null;
     }
@@ -460,7 +453,8 @@ export const FileCard: React.FC<FileCardProps> = ({
         gap: 10,
         minWidth: 205,
         padding: '3px 2px',
-        cursor: 'pointer',
+        cursor: status === 'expired' ? 'default' : 'pointer',
+        opacity: status === 'expired' ? 0.65 : 1,
       }}
     >
       <div
@@ -509,6 +503,8 @@ export const FileCard: React.FC<FileCardProps> = ({
           <X size={19} />
         ) : status === 'ready' ? (
           <FileText size={20} />
+        ) : status === 'expired' ? (
+          <Lock size={19} />
         ) : (
           <ArrowDown size={21} />
         )}
@@ -527,7 +523,9 @@ export const FileCard: React.FC<FileCardProps> = ({
           {fileName || (isFa ? 'فایل' : 'File')}
         </div>
         <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 1 }}>
-          {status === 'downloading' ? (
+          {status === 'expired' ? (
+            <span>{isFa ? 'فایل از سرور پاک شده است' : 'File removed from server'}</span>
+          ) : status === 'downloading' ? (
             <span dir="ltr">
               {totalBytes > 0
                 ? `${formatFileSize(loadedBytes)} / ${formatFileSize(totalBytes)} (${Math.round(progress * 100)}%)`
@@ -539,10 +537,66 @@ export const FileCard: React.FC<FileCardProps> = ({
               {isFa ? 'دانلود شد — برای ذخیره لمس کنید' : 'Downloaded — tap to save'}
             </span>
           ) : (
-            <span dir="ltr">{formatFileSize(fileSize)}</span>
+            <span dir="ltr" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              {e2e && <Lock size={11} />}
+              {formatFileSize(fileSize)}
+            </span>
           )}
         </div>
       </div>
     </div>
+  );
+};
+
+export const DecryptedImageThumb: React.FC<{
+  src: string;
+  e2e?: MediaE2EInfo;
+  onClick?: (resolvedUrl: string) => void;
+}> = ({ src, e2e, onClick }) => {
+  const [url, setUrl] = useState<string>(memoryBlobCache.get(src)?.url || (!e2e ? src : ''));
+
+  useEffect(() => {
+    if (!src) return;
+    if (!e2e) {
+      setUrl(src);
+      return;
+    }
+    let cancelled = false;
+    fetchAndDecryptMedia(src, e2e)
+      .then((entry) => {
+        if (!cancelled) setUrl(entry.url);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [src, Boolean(e2e)]);
+
+  if (!url) {
+    return (
+      <div
+        style={{
+          width: '100%',
+          aspectRatio: '1',
+          borderRadius: 6,
+          background: 'var(--bg-surface)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--text-muted)',
+        }}
+      >
+        <Lock size={16} />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={url}
+      alt=""
+      onClick={() => onClick?.(url)}
+      style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 6, cursor: 'pointer' }}
+    />
   );
 };

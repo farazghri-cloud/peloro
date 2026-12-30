@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import {
   BadgeCheck,
   Ban,
+  HardDrive,
   KeyRound,
+  Lock,
   LogIn,
   Megaphone,
   MessageSquare,
@@ -31,6 +33,7 @@ interface AdminStats {
   totalCalls: number;
   uploadBytes: number;
   registrationEnabled: boolean;
+  mediaRetentionMode: 'delivery' | '24h' | '7d' | 'keep';
 }
 
 export const AdminPanel: React.FC = () => {
@@ -42,6 +45,7 @@ export const AdminPanel: React.FC = () => {
   const [search, setSearch] = useState('');
   const [broadcastText, setBroadcastText] = useState('');
   const [sendingBroadcast, setSendingBroadcast] = useState(false);
+  const [cleaningMedia, setCleaningMedia] = useState(false);
 
   const isFa = lang === 'fa';
 
@@ -84,6 +88,37 @@ export const AdminPanel: React.FC = () => {
       );
     } catch (e: any) {
       showToast(e.message);
+    }
+  };
+
+  const setRetentionMode = async (mode: 'delivery' | '24h' | '7d' | 'keep') => {
+    if (!stats) return;
+    try {
+      const res = await api.patch('/api/admin/settings', { mediaRetentionMode: mode });
+      setStats({ ...stats, mediaRetentionMode: res.mediaRetentionMode, uploadBytes: res.uploadBytes });
+      showToast(isFa ? 'سیاست نگهداری و پاک‌سازی رسانه ذخیره شد ✓' : 'Media retention policy updated ✓');
+    } catch (e: any) {
+      showToast(e.message);
+    }
+  };
+
+  const cleanupOrphanMedia = async () => {
+    if (!stats || cleaningMedia) return;
+    setCleaningMedia(true);
+    try {
+      const res = await api.post<{ deletedFiles: number; freedBytes: number; uploadBytes: number }>(
+        '/api/admin/cleanup-media'
+      );
+      setStats({ ...stats, uploadBytes: res.uploadBytes });
+      showToast(
+        isFa
+          ? `${res.deletedFiles} فایل اضافه پاک شد (${formatFileSize(res.freedBytes)} آزاد شد)`
+          : `Removed ${res.deletedFiles} unused files (${formatFileSize(res.freedBytes)} freed)`
+      );
+    } catch (e: any) {
+      showToast(e.message);
+    } finally {
+      setCleaningMedia(false);
     }
   };
 
@@ -231,6 +266,79 @@ export const AdminPanel: React.FC = () => {
                   onClick={toggleRegistration}
                 >
                   {stats.registrationEnabled ? (isFa ? 'باز (فعال)' : 'Open') : isFa ? 'بسته (غیرفعال)' : 'Closed'}
+                </button>
+              </div>
+
+              {/* Client-Side Media Encryption & Server Auto-Purge Card */}
+              <div
+                style={{
+                  background: 'var(--bg-surface)',
+                  borderRadius: 12,
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, fontSize: 14 }}>
+                    <Lock size={16} color="var(--online)" />
+                    <span>{isFa ? 'رمزنگاری و پاک‌سازی خودکار رسانه‌ها' : 'Encrypted Media & Auto-Purge'}</span>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: '3px 8px',
+                      borderRadius: 10,
+                      background: 'rgba(66, 215, 104, 0.14)',
+                      color: 'var(--online)',
+                    }}
+                  >
+                    AES-256-GCM
+                  </span>
+                </div>
+
+                <div style={{ fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                  {isFa
+                    ? 'تمام عکس‌ها، ویدیوها، ویس‌ها و فایل‌های چت پیش از آپلود در مرورگر کاربر رمزنگاری (.enc) می‌شوند و روی دیسک سرور غیرقابل‌مشاهده هستند. همچنین می‌توانید زمان حذف خودکار فایل‌ها از هارد سرور را تعیین کنید:'
+                    : 'All chat photos, videos, voice notes, and files are AES-256-GCM encrypted in the browser (.enc) before upload and unreadable on disk. Choose server disk retention:'}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 7 }}>
+                  {(
+                    [
+                      { id: 'delivery', labelFa: 'فوری پس از دریافت (Zero-Retention)', labelEn: 'Immediate after delivery' },
+                      { id: '24h', labelFa: 'پاک‌سازی خودکار بعد ۲۴ ساعت', labelEn: 'Auto-purge after 24h' },
+                      { id: '7d', labelFa: 'پاک‌سازی خودکار بعد ۷ روز', labelEn: 'Auto-purge after 7 days' },
+                      { id: 'keep', labelFa: 'فقط رمزنگاری‌شده (بدون حذف زمان‌دار)', labelEn: 'Keep encrypted (.enc)' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={stats.mediaRetentionMode === opt.id ? 'btn-primary' : 'btn-secondary'}
+                      style={{ fontSize: 12, padding: '8px 10px' }}
+                      onClick={() => setRetentionMode(opt.id)}
+                    >
+                      {isFa ? opt.labelFa : opt.labelEn}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={cleaningMedia}
+                  onClick={cleanupOrphanMedia}
+                  style={{ fontSize: 12.5, padding: '7px 12px' }}
+                >
+                  <HardDrive size={15} />
+                  {cleaningMedia
+                    ? '...'
+                    : isFa
+                      ? `پاک‌سازی فایل‌های اضافی همین الان (${formatFileSize(stats.uploadBytes)})`
+                      : `Purge Unused Disk Files Now (${formatFileSize(stats.uploadBytes)})`}
                 </button>
               </div>
 

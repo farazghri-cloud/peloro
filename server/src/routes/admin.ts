@@ -15,6 +15,11 @@ import {
 import { adminMiddleware, authMiddleware, AuthRequest } from '../middleware/auth';
 import { emitToUser, formatChatForUser, formatMessage } from '../services/chatHelper';
 import { sendPushToUser } from '../services/pushService';
+import {
+  enforceMediaRetentionPolicy,
+  getMediaRetentionMode,
+  purgeOrphanUploads,
+} from '../services/mediaStorage';
 
 const router = Router();
 router.use(authMiddleware, adminMiddleware);
@@ -55,6 +60,7 @@ router.get('/stats', (_req: AuthRequest, res: Response) => {
       totalCalls,
       uploadBytes: computeUploadBytes(),
       registrationEnabled: getAppSetting('registration_enabled', 'true') === 'true',
+      mediaRetentionMode: getMediaRetentionMode(),
     },
   });
 });
@@ -217,8 +223,27 @@ router.patch('/settings', (req: AuthRequest, res: Response) => {
   if (req.body.registrationEnabled !== undefined) {
     setAppSetting('registration_enabled', req.body.registrationEnabled ? 'true' : 'false');
   }
+  if (
+    req.body.mediaRetentionMode !== undefined &&
+    ['delivery', '24h', '7d', 'keep'].includes(String(req.body.mediaRetentionMode))
+  ) {
+    setAppSetting('media_retention_mode', String(req.body.mediaRetentionMode));
+    enforceMediaRetentionPolicy();
+  }
   res.json({
     registrationEnabled: getAppSetting('registration_enabled', 'true') === 'true',
+    mediaRetentionMode: getMediaRetentionMode(),
+    uploadBytes: computeUploadBytes(),
+  });
+});
+
+router.post('/cleanup-media', (_req: AuthRequest, res: Response) => {
+  const result = purgeOrphanUploads();
+  res.json({
+    ok: true,
+    deletedFiles: result.deletedFiles,
+    freedBytes: result.freedBytes,
+    uploadBytes: computeUploadBytes(),
   });
 });
 

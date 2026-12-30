@@ -22,6 +22,7 @@ import { AdminStar } from './AdminStar';
 import { MessageBubble } from './MessageBubble';
 import { MessageComposer } from './MessageComposer';
 import { api } from '../lib/api';
+import { uploadEncryptedMedia } from '../lib/mediaCrypto';
 import { getSocket } from '../lib/socket';
 import { sounds } from '../lib/sounds';
 import { startPreAcquireCallMedia } from '../lib/callMedia';
@@ -196,7 +197,7 @@ export const ChatWindow: React.FC = () => {
     const files = Array.from(e.dataTransfer.files || []);
     for (const file of files.slice(0, 5)) {
       try {
-        const uploaded = await api.upload(file, file.name);
+        const uploaded = await uploadEncryptedMedia(file, file.name);
         const type = file.type.startsWith('image/')
           ? 'image'
           : file.type.startsWith('video/')
@@ -210,6 +211,7 @@ export const ChatWindow: React.FC = () => {
           mediaName: uploaded.name,
           mediaSize: uploaded.size,
           mediaMime: uploaded.mime,
+          metadata: uploaded.e2e ? { e2e: uploaded.e2e } : {},
         });
       } catch (err: any) {
         showToast(err.message || 'Upload failed');

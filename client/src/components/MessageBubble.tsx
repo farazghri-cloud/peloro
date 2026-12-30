@@ -29,6 +29,7 @@ import { VoicePlayer } from './VoicePlayer';
 import { VideoNotePlayer } from './VideoNotePlayer';
 import { FileCard, MediaCard, saveMediaSafely } from './MediaCard';
 import { api } from '../lib/api';
+import { MediaE2EInfo, fetchAndDecryptMedia } from '../lib/mediaCrypto';
 
 interface MessageBubbleProps {
   message: Message;
@@ -190,10 +191,20 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     }
     setOpeningViewOnce(true);
     try {
-      const res = await api.post<{ mediaUrl: string }>(`/api/messages/${message.id}/consume-view-once`);
+      const res = await api.post<{ mediaUrl: string; e2e?: MediaE2EInfo }>(
+        `/api/messages/${message.id}/consume-view-once`
+      );
       if (res.mediaUrl) {
+        let displayUrl = res.mediaUrl;
+        const e2eInfo = res.e2e || message.metadata?.e2e;
+        if (e2eInfo) {
+          const decrypted = await fetchAndDecryptMedia(res.mediaUrl, e2eInfo, { skipCache: true });
+          displayUrl = decrypted.url;
+        }
+        // Immediately ask server to wipe the View-Once ciphertext file from disk now that it's in RAM
+        api.post(`/api/messages/${message.id}/purge-view-once`, { mediaUrl: res.mediaUrl }).catch(() => {});
         setViewOnceMedia({
-          url: res.mediaUrl,
+          url: displayUrl,
           type: message.type === 'video' ? 'video' : 'image',
           caption: message.content || '',
         });
@@ -525,6 +536,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 fileName={message.mediaName}
                 fileSize={message.mediaSize}
                 isMine={isMine}
+                e2e={message.metadata?.e2e}
                 onOpenLightbox={(url) => setLightboxUrl(url)}
               />
             </div>
@@ -537,6 +549,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 fileName={message.mediaName}
                 fileSize={message.mediaSize}
                 isMine={isMine}
+                e2e={message.metadata?.e2e}
               />
             </div>
           ) : null}
@@ -546,18 +559,34 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               src={message.mediaUrl}
               duration={message.mediaDuration}
               waveform={message.mediaWaveform}
+              e2e={message.metadata?.e2e}
+              messageId={message.id}
+              isMine={isMine}
             />
           )}
 
           {message.type === 'audio' && message.mediaUrl && (
             <div style={{ minWidth: 230 }}>
               <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{message.mediaName || 'Audio'}</div>
-              <audio src={message.mediaUrl} controls style={{ width: '100%', height: 36 }} />
+              <VoicePlayer
+                src={message.mediaUrl}
+                duration={message.mediaDuration || 0}
+                compact
+                e2e={message.metadata?.e2e}
+                messageId={message.id}
+                isMine={isMine}
+              />
             </div>
           )}
 
           {message.type === 'video_note' && message.mediaUrl && (
-            <VideoNotePlayer src={message.mediaUrl} duration={message.mediaDuration} />
+            <VideoNotePlayer
+              src={message.mediaUrl}
+              duration={message.mediaDuration}
+              e2e={message.metadata?.e2e}
+              messageId={message.id}
+              isMine={isMine}
+            />
           )}
 
           {message.type === 'file' && message.mediaUrl && (
@@ -567,6 +596,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               fileName={message.mediaName}
               fileSize={message.mediaSize}
               isMine={isMine}
+              e2e={message.metadata?.e2e}
             />
           )}
 

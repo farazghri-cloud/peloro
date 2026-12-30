@@ -9,7 +9,8 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import { Server as SocketServer } from 'socket.io';
 import { config } from './config';
-import { initDatabase, runQuery } from './db/database';
+import { initDatabase } from './db/database';
+import { cleanupExpiredContent, enforceMediaRetentionPolicy } from './services/mediaStorage';
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
 import chatRoutes from './routes/chats';
@@ -139,16 +140,30 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   res.status(err?.status || 500).json({ error: err?.message || 'Internal server error' });
 });
 
-// Periodically clean expired disappearing messages & 24h stories
+// Periodically clean expired disappearing messages & 24h stories (and physically wipe their files)
 setInterval(() => {
   try {
-    const now = Date.now();
-    runQuery('UPDATE messages SET is_deleted = 1 WHERE expires_at > 0 AND expires_at <= ? AND is_deleted = 0', now);
-    runQuery('DELETE FROM stories WHERE expires_at <= ?', now);
+    cleanupExpiredContent();
   } catch {
     // ignore
   }
-}, 15000);
+}, 15_000);
+
+// Periodically enforce server media retention policy & purge orphaned upload files
+setInterval(() => {
+  try {
+    enforceMediaRetentionPolicy();
+  } catch {
+    // ignore
+  }
+}, 5 * 60 * 1000);
+setTimeout(() => {
+  try {
+    enforceMediaRetentionPolicy();
+  } catch {
+    // ignore
+  }
+}, 30_000);
 
 const useNativeHttps =
   Boolean(config.sslCert && config.sslKey) &&

@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play } from 'lucide-react';
 import { formatDuration } from '../lib/format';
+import { api } from '../lib/api';
+import { MediaE2EInfo, fetchAndDecryptMedia, memoryBlobCache } from '../lib/mediaCrypto';
 
-// Ensure only one voice note plays at a time (like Telegram)
+// Ensure only one voice note plays at a time
 let activeVoiceAudio: HTMLAudioElement | null = null;
 
 interface VoicePlayerProps {
@@ -10,15 +12,57 @@ interface VoicePlayerProps {
   duration: number;
   waveform?: number[];
   compact?: boolean;
+  e2e?: MediaE2EInfo;
+  messageId?: string;
+  isMine?: boolean;
 }
 
-export const VoicePlayer: React.FC<VoicePlayerProps> = ({ src, duration, waveform, compact }) => {
+export const VoicePlayer: React.FC<VoicePlayerProps> = ({
+  src,
+  duration,
+  waveform,
+  compact,
+  e2e,
+  messageId,
+  isMine,
+}) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [resolvedSrc, setResolvedSrc] = useState<string>(
+    memoryBlobCache.get(src)?.url || (!e2e ? src : '')
+  );
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
   const [total, setTotal] = useState(duration || 0);
   const [speed, setSpeed] = useState<1 | 1.5 | 2>(1);
   const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    if (!src) return;
+    if (!e2e) {
+      setResolvedSrc(src);
+      return;
+    }
+    const mem = memoryBlobCache.get(src);
+    if (mem) {
+      setResolvedSrc(mem.url);
+      return;
+    }
+    let cancelled = false;
+    fetchAndDecryptMedia(src, e2e)
+      .then((entry) => {
+        if (cancelled) return;
+        setResolvedSrc(entry.url);
+        if (!isMine && messageId) {
+          api.post(`/api/messages/${messageId}/media-delivered`).catch(() => {});
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [src, Boolean(e2e)]);
 
   const bars = useMemo(() => {
     const targetCount = compact ? 18 : 28;
@@ -129,7 +173,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ src, duration, wavefor
     <div className={`voice-player ${compact ? 'compact' : ''}`}>
       <audio
         ref={audioRef}
-        src={src}
+        src={resolvedSrc}
         preload="metadata"
         playsInline
         onPlay={() => {
