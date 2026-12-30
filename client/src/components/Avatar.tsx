@@ -47,7 +47,7 @@ export const Avatar: React.FC<AvatarProps> = ({
     setImgFailed(false);
   }, [url]);
 
-  const fontSize = Math.max(12, Math.round(size * 0.36));
+  const fontSize = Math.max(9, Math.round(size * 0.38));
   const showImage = Boolean(url) && !imgFailed;
   const bgGradient = getAvatarGradient(color);
 

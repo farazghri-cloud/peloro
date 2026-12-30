@@ -357,13 +357,15 @@ a:hover {
 .sidebar-brand {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  direction: ltr;
+  gap: 8px;
   font-weight: 800;
   font-size: 18px;
   letter-spacing: -0.02em;
   color: var(--text-primary);
   padding: 4px 10px;
-  border-radius: 14px;
+  border-radius: 16px;
   transition: background 0.15s;
 }
 
@@ -371,27 +373,63 @@ a:hover {
   background: var(--bg-hover);
 }
 
+.sidebar-brand-title {
+  line-height: 1;
+}
+
+/* Telegram iOS Mini Stories Stack — Left of brand title */
 .sidebar-mini-stories {
   display: inline-flex;
   align-items: center;
   direction: ltr;
+  padding: 2px;
+  max-width: 96px;
+  opacity: 1;
+  transform: scale(1);
+  transform-origin: center;
+  transition: max-width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease,
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    margin 0.24s ease;
+}
+
+.sidebar-mini-stories.hidden {
+  max-width: 0;
+  opacity: 0;
+  transform: scale(0.65);
+  margin-right: -8px;
+  padding: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .sidebar-mini-story-ring {
-  padding: 1.5px;
+  padding: 2px;
   border-radius: 50%;
-  background: rgba(142, 160, 181, 0.45);
-  margin-inline-end: -5px;
+  background: rgba(142, 160, 181, 0.52);
   display: inline-flex;
-  border: 1.5px solid var(--bg-sidebar);
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 1.5px var(--bg-sidebar);
 }
 
-.sidebar-mini-story-ring:last-child {
-  margin-inline-end: 2px;
+.sidebar-mini-story-ring + .sidebar-mini-story-ring {
+  margin-left: -10px;
 }
 
 .sidebar-mini-story-ring.unseen {
-  background: linear-gradient(135deg, #3ea6ff, #8f7bf5, #f472b6);
+  background: linear-gradient(180deg, #34d35c 0%, #19c3b8 52%, #249cf2 100%);
+}
+
+.sidebar-mini-story-inner {
+  padding: 1.5px;
+  border-radius: 50%;
+  background: var(--bg-sidebar);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .sidebar-brand-dot {

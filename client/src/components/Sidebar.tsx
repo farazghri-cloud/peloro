@@ -197,6 +197,12 @@ export const Sidebar: React.FC = () => {
     }
   };
 
+  const miniStoryGroups = useMemo(() => {
+    if (!storyGroups.length) return [];
+    const sorted = [...storyGroups].sort((a, b) => Number(b.hasUnseen) - Number(a.hasUnseen));
+    return sorted.slice(0, 3);
+  }, [storyGroups]);
+
   const tabs: Array<{ id: FolderTab; label: string; badge?: number }> = [
     { id: 'all', label: t(lang, 'all') },
     { id: 'unread', label: t(lang, 'unread'), badge: counts.unread },
@@ -225,18 +231,30 @@ export const Sidebar: React.FC = () => {
             onClick={() => setStoriesOpen((v) => !v)}
             title={t(lang, 'myStory')}
           >
-            {!storiesOpen && storyGroups.length > 0 ? (
-              <span className="sidebar-mini-stories">
-                {storyGroups.slice(0, 3).map((g) => (
-                  <span key={g.user.id} className={`sidebar-mini-story-ring ${g.hasUnseen ? 'unseen' : ''}`}>
-                    <Avatar name={g.user.displayName} url={g.user.avatarUrl} color={g.user.avatarColor} size={18} />
+            {miniStoryGroups.length > 0 && (
+              <span
+                className={`sidebar-mini-stories ${storiesOpen ? 'hidden' : ''}`}
+                aria-hidden={storiesOpen}
+              >
+                {miniStoryGroups.map((g, idx) => (
+                  <span
+                    key={g.user.id}
+                    className={`sidebar-mini-story-ring ${g.hasUnseen ? 'unseen' : 'seen'}`}
+                    style={{ zIndex: miniStoryGroups.length - idx }}
+                  >
+                    <span className="sidebar-mini-story-inner">
+                      <Avatar
+                        name={g.user.displayName}
+                        url={g.user.avatarUrl}
+                        color={g.user.avatarColor}
+                        size={20}
+                      />
+                    </span>
                   </span>
                 ))}
               </span>
-            ) : (
-              <span className="sidebar-brand-dot" />
             )}
-            <span>Peloro</span>
+            <span className="sidebar-brand-title">Peloro</span>
           </button>
 
           <button
