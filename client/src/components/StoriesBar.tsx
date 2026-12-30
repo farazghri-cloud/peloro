@@ -218,8 +218,10 @@ export const StoriesBar: React.FC = () => {
           className="story-chip"
           onClick={() => (myGroup && myGroupIdx >= 0 ? openViewer(myGroupIdx) : setCreateOpen(true))}
         >
-          <div className={`story-ring ${myGroup ? 'seen' : 'empty'}`}>
-            <Avatar name={user.displayName} url={user.avatarUrl} color={user.avatarColor} size={44} />
+          <div className={`story-ring ${myGroup ? 'unseen' : 'empty'}`}>
+            <div className="story-ring-inner">
+              <Avatar name={user.displayName} url={user.avatarUrl} color={user.avatarColor} size={46} />
+            </div>
             <button
               type="button"
               className="story-add-badge"
@@ -239,7 +241,9 @@ export const StoriesBar: React.FC = () => {
         {otherGroups.map(({ g, idx }) => (
           <div key={g.user.id} className="story-chip" onClick={() => openViewer(idx)}>
             <div className={`story-ring ${g.hasUnseen ? 'unseen' : 'seen'}`}>
-              <Avatar name={g.user.displayName} url={g.user.avatarUrl} color={g.user.avatarColor} size={44} />
+              <div className="story-ring-inner">
+                <Avatar name={g.user.displayName} url={g.user.avatarUrl} color={g.user.avatarColor} size={46} />
+              </div>
             </div>
             <span className="story-label">{g.user.displayName}</span>
           </div>

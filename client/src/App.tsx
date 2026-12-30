@@ -55,10 +55,10 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
     document.documentElement.setAttribute('lang', lang);
     const themeColors: Record<string, string> = {
-      night: '#17212b',
+      night: '#111924',
       day: '#ffffff',
-      tinted: '#1b2633',
-      midnight: '#0d0d0d',
+      tinted: '#16212e',
+      midnight: '#09090c',
     };
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {

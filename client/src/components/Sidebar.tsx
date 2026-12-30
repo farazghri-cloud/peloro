@@ -158,13 +158,28 @@ export const Sidebar: React.FC = () => {
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
-        <div className="sidebar-header-inner">
+        <div className="sidebar-top-row">
           <button className="icon-btn" onClick={() => setDrawerOpen(true)} title="Menu">
             <Menu size={22} />
           </button>
 
+          <div className="sidebar-brand">
+            <span className="sidebar-brand-dot" />
+            <span>Peloro</span>
+          </div>
+
+          <button
+            className="icon-btn"
+            onClick={() => setTheme(theme === 'day' ? 'night' : 'day')}
+            title={t(lang, 'nightMode')}
+          >
+            {theme === 'day' ? <Moon size={19} /> : <Sun size={19} />}
+          </button>
+        </div>
+
+        <div className="sidebar-search-row">
           <div className="search-box">
-            <Search size={17} color="var(--text-secondary)" />
+            <Search size={16} color="var(--text-secondary)" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
