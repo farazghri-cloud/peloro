@@ -15,6 +15,7 @@ import { QrCodeModal } from './components/QrCodeModal';
 import { ProfilePhotosModal } from './components/ProfilePhotosModal';
 import { MessageEffectsOverlay } from './components/MessageEffectsOverlay';
 import { AdminPanel } from './components/AdminPanel';
+import { ChatPeekOverlay } from './components/ChatPeekOverlay';
 import { IosInstallBanner, PermissionsModal } from './components/PermissionsModal';
 
 export const App: React.FC = () => {
@@ -87,7 +88,12 @@ export const App: React.FC = () => {
     if (!user) return;
     const syncActive = () => {
       const s = useStore.getState();
-      const viewing = !document.hidden && (window.innerWidth > 860 || s.mobileView === 'chat') ? s.activeChatId : null;
+      const viewing =
+        !document.hidden &&
+        (window.innerWidth > 860 || s.mobileView === 'chat') &&
+        s.peekChatId !== s.activeChatId
+          ? s.activeChatId
+          : null;
       connectSocket().emit('chat:active', { chatId: viewing });
     };
     document.addEventListener('visibilitychange', syncActive);
@@ -240,6 +246,7 @@ export const App: React.FC = () => {
       <CommentsModal />
       <QrCodeModal />
       <ProfilePhotosModal />
+      <ChatPeekOverlay />
       <MessageEffectsOverlay />
       <AdminPanel />
       <PermissionsModal />

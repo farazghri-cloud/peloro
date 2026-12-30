@@ -66,9 +66,10 @@ router.get('/chats/:chatId/messages', (req: AuthRequest, res: Response) => {
     limit
   );
 
-  // Increment channel views lightly
+  // Increment channel views lightly (skip when ghost-peeking via ?peek=1)
+  const isPeek = req.query.peek === '1' || req.query.peek === 'true';
   const chat = queryOne<{ type: string }>('SELECT type FROM chats WHERE id = ?', chatId);
-  if (chat?.type === 'channel' && rows.length > 0) {
+  if (!isPeek && chat?.type === 'channel' && rows.length > 0) {
     for (const r of rows.slice(0, 10)) {
       runQuery('UPDATE messages SET views_count = views_count + 1 WHERE id = ?', r.id);
     }

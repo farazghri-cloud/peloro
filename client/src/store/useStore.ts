@@ -35,6 +35,7 @@ interface PeloroStore {
   customFolders: CustomFolder[];
   storyGroups: StoryGroup[];
   activeChatId: string | null;
+  peekChatId: string | null;
   messagesByChat: Record<string, Message[]>;
   activitiesByChat: Record<string, ChatActivity[]>;
   activeCall: ActiveCallState | null;
@@ -88,7 +89,8 @@ interface PeloroStore {
   fetchFolders: () => Promise<void>;
   fetchStories: () => Promise<void>;
   selectChat: (chatId: string | null) => Promise<void>;
-  fetchMessages: (chatId: string, before?: number) => Promise<boolean>;
+  setPeekChatId: (chatId: string | null) => void;
+  fetchMessages: (chatId: string, before?: number, peek?: boolean) => Promise<boolean>;
   upsertChat: (chat: Chat) => void;
   removeChat: (chatId: string) => void;
 
@@ -188,6 +190,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
   customFolders: [],
   storyGroups: [],
   activeChatId: null,
+  peekChatId: null,
   messagesByChat: {},
   activitiesByChat: {},
   activeCall: null,
@@ -346,6 +349,7 @@ export const useStore = create<PeloroStore>((set, get) => ({
   selectChat: async (chatId) => {
     set({
       activeChatId: chatId,
+      peekChatId: null,
       replyToMessage: null,
       editingMessage: null,
       selectedMessageIds: [],
@@ -366,10 +370,26 @@ export const useStore = create<PeloroStore>((set, get) => ({
     }
   },
 
-  fetchMessages: async (chatId, before) => {
-    const query = before ? `?before=${before}&limit=50` : '?limit=50';
+  setPeekChatId: (chatId) => {
+    set({ peekChatId: chatId });
+    const s = get();
+    if (chatId) {
+      if (s.activeChatId === chatId) {
+        getSocket()?.emit('chat:active', { chatId: null });
+      }
+    } else {
+      const viewing =
+        !document.hidden && (window.innerWidth > 860 || s.mobileView === 'chat') ? s.activeChatId : null;
+      getSocket()?.emit('chat:active', { chatId: viewing });
+    }
+  },
+
+  fetchMessages: async (chatId, before, peek = false) => {
+    const params = new URLSearchParams({ limit: '50' });
+    if (before) params.set('before', String(before));
+    if (peek) params.set('peek', '1');
     const { messages, hasMore } = await api.get<{ messages: Message[]; hasMore: boolean }>(
-      `/api/chats/${chatId}/messages${query}`
+      `/api/chats/${chatId}/messages?${params.toString()}`
     );
     set((s) => {
       const existing = before ? s.messagesByChat[chatId] || [] : [];
@@ -405,7 +425,14 @@ export const useStore = create<PeloroStore>((set, get) => ({
 
   onNewMessage: (msg) => {
     const state = get();
-    const isActive = state.activeChatId === msg.chatId;
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 860;
+    const isViewingList = isMobileViewport && state.mobileView === 'list';
+    const isPeekingThisChat = state.peekChatId === msg.chatId;
+    const isActive =
+      state.activeChatId === msg.chatId &&
+      !isViewingList &&
+      !isPeekingThisChat &&
+      !document.hidden;
     const isMine = msg.senderId === state.user?.id;
 
     set((s) => {
