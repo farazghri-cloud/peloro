@@ -17,8 +17,14 @@ const STORY_BG_PRESETS = [
   'linear-gradient(135deg, #141e30, #243b55)',
 ];
 
-export const StoriesBar: React.FC = () => {
+interface StoriesBarProps {
+  expanded: boolean;
+  onCollapse?: () => void;
+}
+
+export const StoriesBar: React.FC<StoriesBarProps> = ({ expanded, onCollapse }) => {
   const { user, storyGroups, fetchStories, triggerEffect, lang, showToast } = useStore();
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   // Story Viewer state
   const [viewerGroupIdx, setViewerGroupIdx] = useState<number | null>(null);
@@ -212,42 +218,64 @@ export const StoriesBar: React.FC = () => {
 
   return (
     <>
-      <div className="stories-bar">
-        {/* My Story / Add Story Ring */}
-        <div
-          className="story-chip"
-          onClick={() => (myGroup && myGroupIdx >= 0 ? openViewer(myGroupIdx) : setCreateOpen(true))}
-        >
-          <div className={`story-ring ${myGroup ? 'unseen' : 'empty'}`}>
-            <div className="story-ring-inner">
-              <Avatar name={user.displayName} url={user.avatarUrl} color={user.avatarColor} size={46} />
-            </div>
-            <button
-              type="button"
-              className="story-add-badge"
-              onClick={(e) => {
-                e.stopPropagation();
-                setCreateOpen(true);
-              }}
-              title={t(lang, 'addStory')}
-            >
-              <Plus size={12} strokeWidth={3} />
-            </button>
-          </div>
-          <span className="story-label">{t(lang, 'myStory')}</span>
-        </div>
-
-        {/* Peer Stories */}
-        {otherGroups.map(({ g, idx }) => (
-          <div key={g.user.id} className="story-chip" onClick={() => openViewer(idx)}>
-            <div className={`story-ring ${g.hasUnseen ? 'unseen' : 'seen'}`}>
+      <div
+        className={`stories-collapsible ${expanded ? 'open' : ''}`}
+        onTouchStart={(e) => {
+          const touch = e.touches[0];
+          if (touch) swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+        }}
+        onTouchMove={(e) => {
+          const start = swipeStartRef.current;
+          const touch = e.touches[0];
+          if (!start || !touch) return;
+          const dx = touch.clientX - start.x;
+          const dy = touch.clientY - start.y;
+          if (dy < -24 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+            swipeStartRef.current = null;
+            onCollapse?.();
+          }
+        }}
+        onTouchEnd={() => {
+          swipeStartRef.current = null;
+        }}
+      >
+        <div className="stories-bar">
+          {/* My Story / Add Story Ring */}
+          <div
+            className="story-chip"
+            onClick={() => (myGroup && myGroupIdx >= 0 ? openViewer(myGroupIdx) : setCreateOpen(true))}
+          >
+            <div className={`story-ring ${myGroup ? 'unseen' : 'empty'}`}>
               <div className="story-ring-inner">
-                <Avatar name={g.user.displayName} url={g.user.avatarUrl} color={g.user.avatarColor} size={46} />
+                <Avatar name={user.displayName} url={user.avatarUrl} color={user.avatarColor} size={46} />
               </div>
+              <button
+                type="button"
+                className="story-add-badge"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCreateOpen(true);
+                }}
+                title={t(lang, 'addStory')}
+              >
+                <Plus size={12} strokeWidth={3} />
+              </button>
             </div>
-            <span className="story-label">{g.user.displayName}</span>
+            <span className="story-label">{t(lang, 'myStory')}</span>
           </div>
-        ))}
+
+          {/* Peer Stories */}
+          {otherGroups.map(({ g, idx }) => (
+            <div key={g.user.id} className="story-chip" onClick={() => openViewer(idx)}>
+              <div className={`story-ring ${g.hasUnseen ? 'unseen' : 'seen'}`}>
+                <div className="story-ring-inner">
+                  <Avatar name={g.user.displayName} url={g.user.avatarUrl} color={g.user.avatarColor} size={46} />
+                </div>
+              </div>
+              <span className="story-label">{g.user.displayName}</span>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Create Story Modal */}

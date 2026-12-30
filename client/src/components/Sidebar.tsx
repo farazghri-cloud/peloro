@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   FolderPlus,
@@ -33,6 +33,7 @@ export const Sidebar: React.FC = () => {
     user,
     chats,
     customFolders,
+    storyGroups,
     activeChatId,
     selectChat,
     upsertChat,
@@ -49,10 +50,65 @@ export const Sidebar: React.FC = () => {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [fabMenuOpen, setFabMenuOpen] = useState(false);
+  const [storiesOpen, setStoriesOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [searchUsers, setSearchUsers] = useState<User[]>([]);
   const [searchPublicChats, setSearchPublicChats] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
+
+  const chatListRef = useRef<HTMLDivElement | null>(null);
+  const pullStartRef = useRef<{ x: number; y: number; scrollTop: number } | null>(null);
+
+  const handleSidebarTouchStart = (e: React.TouchEvent) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    pullStartRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      scrollTop: chatListRef.current?.scrollTop || 0,
+    };
+  };
+
+  const handleSidebarTouchMove = (e: React.TouchEvent) => {
+    const start = pullStartRef.current;
+    const touch = e.touches[0];
+    if (!start || !touch || query.trim()) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dy) < Math.abs(dx) * 1.15) return;
+
+    // Pull down at the top of the list -> reveal Telegram Stories bar
+    if (!storiesOpen && start.scrollTop <= 2 && dy > 26) {
+      pullStartRef.current = null;
+      navigator.vibrate?.(10);
+      setStoriesOpen(true);
+    }
+    // Swipe up while Stories bar is open -> hide Stories bar
+    else if (storiesOpen && dy < -24) {
+      pullStartRef.current = null;
+      setStoriesOpen(false);
+    }
+  };
+
+  const handleSidebarTouchEnd = () => {
+    pullStartRef.current = null;
+  };
+
+  const handleChatListScroll = () => {
+    if (storiesOpen && (chatListRef.current?.scrollTop || 0) > 16) {
+      setStoriesOpen(false);
+    }
+  };
+
+  const handleChatListWheel = (e: React.WheelEvent) => {
+    if (query.trim()) return;
+    const top = chatListRef.current?.scrollTop || 0;
+    if (!storiesOpen && top <= 2 && e.deltaY < -20) {
+      setStoriesOpen(true);
+    } else if (storiesOpen && e.deltaY > 20) {
+      setStoriesOpen(false);
+    }
+  };
 
   useEffect(() => {
     const q = query.trim();
@@ -163,10 +219,25 @@ export const Sidebar: React.FC = () => {
             <Menu size={22} />
           </button>
 
-          <div className="sidebar-brand">
-            <span className="sidebar-brand-dot" />
+          <button
+            type="button"
+            className="sidebar-brand"
+            onClick={() => setStoriesOpen((v) => !v)}
+            title={t(lang, 'myStory')}
+          >
+            {!storiesOpen && storyGroups.length > 0 ? (
+              <span className="sidebar-mini-stories">
+                {storyGroups.slice(0, 3).map((g) => (
+                  <span key={g.user.id} className={`sidebar-mini-story-ring ${g.hasUnseen ? 'unseen' : ''}`}>
+                    <Avatar name={g.user.displayName} url={g.user.avatarUrl} color={g.user.avatarColor} size={18} />
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <span className="sidebar-brand-dot" />
+            )}
             <span>Peloro</span>
-          </div>
+          </button>
 
           <button
             className="icon-btn"
@@ -196,8 +267,13 @@ export const Sidebar: React.FC = () => {
 
       {!query && (
         <>
-          <StoriesBar />
-          <div className="folder-tabs">
+          <StoriesBar expanded={storiesOpen} onCollapse={() => setStoriesOpen(false)} />
+          <div
+            className="folder-tabs"
+            onTouchStart={handleSidebarTouchStart}
+            onTouchMove={handleSidebarTouchMove}
+            onTouchEnd={handleSidebarTouchEnd}
+          >
             {tabs.map((tab) => (
               <button
                 key={tab.id}
@@ -221,7 +297,15 @@ export const Sidebar: React.FC = () => {
         </>
       )}
 
-      <div className="chat-list">
+      <div
+        ref={chatListRef}
+        className="chat-list"
+        onScroll={handleChatListScroll}
+        onWheel={handleChatListWheel}
+        onTouchStart={handleSidebarTouchStart}
+        onTouchMove={handleSidebarTouchMove}
+        onTouchEnd={handleSidebarTouchEnd}
+      >
         {filteredChats.map((chat) => (
           <ChatListItem
             key={chat.id}
