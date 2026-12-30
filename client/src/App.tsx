@@ -117,7 +117,7 @@ export const App: React.FC = () => {
     const handleChatUpd = (chat: any) => upsertChat(chat);
     const handleChatRem = (d: any) => removeChat(d.chatId);
     const handleChatRead = (d: any) => onChatRead(d.chatId, d.userId);
-    const handlePresence = (d: any) => onPresence(d.userId, d.isOnline, d.lastSeen);
+    const handlePresence = (d: any) => onPresence(d.userId, d.isOnline, d.lastSeen, d.lastSeenHidden);
     const handleUserStatus = (d: any) => onUserStatusEmoji(d.userId, d.statusEmoji || '');
     const handleUserAvatarColor = (d: any) => onUserAvatarColor(d.userId, d.avatarColor || '#65aadd');
     const handleUserAvatar = (d: any) => onUserAvatar(d.userId, d.avatarUrl || '');

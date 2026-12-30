@@ -4,6 +4,7 @@ import {
   Camera,
   Check,
   Download,
+  EyeOff,
   Globe,
   Image as ImageIcon,
   Lock,
@@ -18,6 +19,8 @@ import {
   Smartphone,
   Star,
   Trash2,
+  UserCheck,
+  UserPlus,
   Video,
   X,
 } from 'lucide-react';
@@ -107,6 +110,14 @@ export const Modals: React.FC = () => {
   const [myPhotos, setMyPhotos] = useState<UserPhoto[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [blockedList, setBlockedList] = useState<User[]>([]);
+  const [lastSeenPrivacy, setLastSeenPrivacy] = useState<'everyone' | 'contacts' | 'nobody'>(
+    user?.lastSeenPrivacy || 'everyone'
+  );
+  const [lastSeenExceptions, setLastSeenExceptions] = useState<User[]>([]);
+  const [showExceptionPicker, setShowExceptionPicker] = useState(false);
+  const [exceptionSearch, setExceptionSearch] = useState('');
+  const [exceptionFound, setExceptionFound] = useState<User[]>([]);
+  const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [curPass, setCurPass] = useState('');
   const [newPass, setNewPass] = useState('');
 
@@ -152,6 +163,16 @@ export const Modals: React.FC = () => {
       setDeletePass('');
       api.get('/api/auth/sessions').then((r) => setSessions(r.sessions || [])).catch(() => {});
       api.get('/api/users/me/blocked').then((r) => setBlockedList(r.blocked || [])).catch(() => {});
+      api
+        .get<{ lastSeenPrivacy: 'everyone' | 'contacts' | 'nobody'; exceptions: User[] }>('/api/users/me/privacy')
+        .then((r) => {
+          setLastSeenPrivacy(r.lastSeenPrivacy || 'everyone');
+          setLastSeenExceptions(r.exceptions || []);
+        })
+        .catch(() => {});
+      setShowExceptionPicker(false);
+      setExceptionSearch('');
+      setExceptionFound([]);
       api.get<{ photos: UserPhoto[] }>(`/api/users/${user.id}/photos`).then((r) => setMyPhotos(r.photos || [])).catch(() => {});
     }
     if (activeModal === 'calls') {
@@ -203,6 +224,69 @@ export const Modals: React.FC = () => {
     }, 200);
     return () => clearTimeout(timer);
   }, [userSearch, activeModal]);
+
+  useEffect(() => {
+    if (!showExceptionPicker || !exceptionSearch.trim()) {
+      setExceptionFound([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      api
+        .get(`/api/users/search?q=${encodeURIComponent(exceptionSearch.trim())}`)
+        .then((r) => setExceptionFound(r.users || []))
+        .catch(() => {});
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [showExceptionPicker, exceptionSearch]);
+
+  const updateLastSeenPrivacySetting = async (nextPrivacy: 'everyone' | 'contacts' | 'nobody') => {
+    setSavingPrivacy(true);
+    setLastSeenPrivacy(nextPrivacy);
+    try {
+      const res = await api.patch<{
+        user: User;
+        lastSeenPrivacy: 'everyone' | 'contacts' | 'nobody';
+        exceptions: User[];
+      }>('/api/users/me/privacy', { lastSeenPrivacy: nextPrivacy });
+      if (res.user) updateUser(res.user);
+      setLastSeenPrivacy(res.lastSeenPrivacy || nextPrivacy);
+      setLastSeenExceptions(res.exceptions || []);
+      showToast(
+        nextPrivacy === 'nobody'
+          ? lang === 'fa'
+            ? 'وضعیت روی «آخرین بازدید اخیراً» قرار گرفت ✓'
+            : 'Status set to Last seen recently ✓'
+          : lang === 'fa'
+            ? 'نمایش وضعیت آنلاین برای همه فعال شد ✓'
+            : 'Online status visible to everyone ✓'
+      );
+    } catch (err: any) {
+      showToast(err.message || 'Failed');
+    } finally {
+      setSavingPrivacy(false);
+    }
+  };
+
+  const toggleLastSeenException = async (targetUser: User) => {
+    const exists = lastSeenExceptions.some((u) => u.id === targetUser.id);
+    const nextIds = exists
+      ? lastSeenExceptions.filter((u) => u.id !== targetUser.id).map((u) => u.id)
+      : [...lastSeenExceptions.map((u) => u.id), targetUser.id];
+    setSavingPrivacy(true);
+    try {
+      const res = await api.patch<{
+        user: User;
+        lastSeenPrivacy: 'everyone' | 'contacts' | 'nobody';
+        exceptions: User[];
+      }>('/api/users/me/privacy', { exceptionIds: nextIds });
+      if (res.user) updateUser(res.user);
+      setLastSeenExceptions(res.exceptions || []);
+    } catch (err: any) {
+      showToast(err.message || 'Failed');
+    } finally {
+      setSavingPrivacy(false);
+    }
+  };
 
   const close = () => setActiveModal('none');
 
@@ -1325,7 +1409,247 @@ export const Modals: React.FC = () => {
 
               {settingsTab === 'privacy' && (
                 <>
-                  <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {/* Telegram-style Last Seen & Online Privacy + Exceptions */}
+                  <div
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderRadius: 14,
+                      padding: 13,
+                      border: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14.5 }}>
+                      <EyeOff size={17} color="var(--accent-bright)" />
+                      <span>
+                        {lang === 'fa' ? 'آخرین بازدید و وضعیت آنلاین' : 'Last Seen & Online'}
+                      </span>
+                    </div>
+
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        cursor: savingPrivacy ? 'wait' : 'pointer',
+                        padding: '4px 0',
+                      }}
+                    >
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 13.8, fontWeight: 600 }}>
+                          {lang === 'fa'
+                            ? 'حالت «آخرین بازدید اخیراً» (مخفی کردن آنلاین)'
+                            : 'Last seen recently (Hide Online)'}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3, lineHeight: 1.5 }}>
+                          {lastSeenPrivacy === 'nobody'
+                            ? lang === 'fa'
+                              ? 'کاربران دیگر به‌جای «آنلاین»، عبارت «آخرین بازدید اخیراً» را می‌بینند.'
+                              : 'Other users see "last seen recently" instead of your live online status.'
+                            : lang === 'fa'
+                              ? 'همه کاربران می‌توانند آنلاین بودن و زمان آخرین بازدید شما را ببینند.'
+                              : 'Everyone can see when you are online or last seen.'}
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={lastSeenPrivacy === 'nobody'}
+                        disabled={savingPrivacy}
+                        onChange={(e) =>
+                          updateLastSeenPrivacySetting(e.target.checked ? 'nobody' : 'everyone')
+                        }
+                        style={{ width: 18, height: 18, accentColor: 'var(--accent-bright)', flexShrink: 0 }}
+                      />
+                    </label>
+
+                    {/* Exceptions: Always Share With (Exact Telegram Behavior) */}
+                    {lastSeenPrivacy === 'nobody' && (
+                      <div
+                        style={{
+                          borderTop: '1px solid var(--border-subtle)',
+                          paddingTop: 10,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
+                            <UserCheck size={15} color="var(--online)" />
+                            <span>
+                              {lang === 'fa'
+                                ? `همیشه نمایش آنلاین به (${lastSeenExceptions.length})`
+                                : `Always Share With (${lastSeenExceptions.length})`}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            style={{ padding: '5px 10px', fontSize: 12 }}
+                            onClick={() => setShowExceptionPicker((v) => !v)}
+                          >
+                            <UserPlus size={14} />
+                            {showExceptionPicker
+                              ? lang === 'fa'
+                                ? 'بستن'
+                                : 'Done'
+                              : lang === 'fa'
+                                ? 'انتخاب کاربر'
+                                : 'Add Users'}
+                          </button>
+                        </div>
+
+                        <div style={{ fontSize: 11.8, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                          {lang === 'fa'
+                            ? 'کاربرانی که اینجا انتخاب می‌کنید، حتی با روشن بودن حالت مخفی، آنلاین بودن شما را مستقیم می‌بینند.'
+                            : 'Users selected here will always see your real online status even while hidden.'}
+                        </div>
+
+                        {/* Currently allowed exception chips/rows */}
+                        {lastSeenExceptions.length > 0 && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {lastSeenExceptions.map((eu) => (
+                              <div
+                                key={eu.id}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 10,
+                                  padding: '6px 9px',
+                                  borderRadius: 10,
+                                  background: 'var(--bg-hover)',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                                  <Avatar name={eu.displayName} url={eu.avatarUrl} color={eu.avatarColor} size={30} />
+                                  <div style={{ minWidth: 0 }}>
+                                    <div
+                                      style={{
+                                        fontSize: 13,
+                                        fontWeight: 600,
+                                        whiteSpace: 'nowrap',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                      }}
+                                    >
+                                      {eu.displayName}
+                                    </div>
+                                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>@{eu.username}</div>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 28, height: 28, color: 'var(--danger)' }}
+                                  disabled={savingPrivacy}
+                                  onClick={() => toggleLastSeenException(eu)}
+                                  title={lang === 'fa' ? 'حذف از استثناها' : 'Remove'}
+                                >
+                                  <X size={15} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Inline User Picker (Private chats + @username search) */}
+                        {showExceptionPicker && (() => {
+                          const qLower = exceptionSearch.trim().toLowerCase().replace(/^@/, '');
+                          const chatPeers: User[] = chats
+                            .filter((c) => c.type === 'private' && c.peer && !c.isDeletedAccount)
+                            .map((c) => c.peer as User)
+                            .filter((p) =>
+                              !qLower
+                                ? true
+                                : p.displayName.toLowerCase().includes(qLower) ||
+                                  p.username.toLowerCase().includes(qLower)
+                            );
+                          const mergedMap = new Map<string, User>();
+                          for (const p of [...chatPeers, ...exceptionFound]) {
+                            if (p.id !== user.id && !mergedMap.has(p.id)) mergedMap.set(p.id, p);
+                          }
+                          const candidates = Array.from(mergedMap.values());
+
+                          return (
+                            <div
+                              style={{
+                                marginTop: 4,
+                                padding: 9,
+                                borderRadius: 12,
+                                background: 'var(--bg-sidebar)',
+                                border: '1px solid var(--border-subtle)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 8,
+                              }}
+                            >
+                              <div className="search-box" style={{ height: 34 }}>
+                                <Search size={14} color="var(--text-secondary)" />
+                                <input
+                                  value={exceptionSearch}
+                                  onChange={(e) => setExceptionSearch(e.target.value)}
+                                  placeholder={
+                                    lang === 'fa'
+                                      ? 'جستجو در چت‌ها یا آیدی دقیق @username...'
+                                      : 'Filter chats or enter exact @username...'
+                                  }
+                                />
+                              </div>
+
+                              <div style={{ maxHeight: 190, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                {candidates.length === 0 ? (
+                                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', textAlign: 'center', padding: 10 }}>
+                                    {lang === 'fa' ? 'کاربری یافت نشد' : 'No users found'}
+                                  </div>
+                                ) : (
+                                  candidates.map((cand) => {
+                                    const picked = lastSeenExceptions.some((u) => u.id === cand.id);
+                                    return (
+                                      <button
+                                        key={cand.id}
+                                        type="button"
+                                        disabled={savingPrivacy}
+                                        onClick={() => toggleLastSeenException(cand)}
+                                        style={{
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          gap: 10,
+                                          padding: '6px 8px',
+                                          borderRadius: 10,
+                                          background: picked ? 'var(--accent-soft)' : 'transparent',
+                                          textAlign: 'start',
+                                          width: '100%',
+                                        }}
+                                      >
+                                        <Avatar name={cand.displayName} url={cand.avatarUrl} color={cand.avatarColor} size={32} />
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                          <div style={{ fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                            {cand.displayName}
+                                          </div>
+                                          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>@{cand.username}</div>
+                                        </div>
+                                        {picked ? (
+                                          <Check size={18} color="var(--accent-bright)" strokeWidth={2.6} />
+                                        ) : (
+                                          <Plus size={16} color="var(--text-secondary)" />
+                                        )}
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </div>
+
+                  <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
                     <div style={{ fontWeight: 600, fontSize: 14 }}>{t(lang, 'changePassword')}</div>
                     <input
                       className="field-input"

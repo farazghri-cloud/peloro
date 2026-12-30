@@ -310,6 +310,9 @@ export function initDatabase() {
   if (!cols.includes('status_emoji')) {
     db.exec("ALTER TABLE users ADD COLUMN status_emoji TEXT DEFAULT '';");
   }
+  if (!cols.includes('last_seen_exceptions')) {
+    db.exec("ALTER TABLE users ADD COLUMN last_seen_exceptions TEXT DEFAULT '[]';");
+  }
   const cmCols = queryAll<{ name: string }>('PRAGMA table_info(chat_members)').map((c) => c.name);
   if (!cmCols.includes('hidden')) {
     db.exec('ALTER TABLE chat_members ADD COLUMN hidden INTEGER DEFAULT 0;');
@@ -363,6 +366,39 @@ export function initDatabase() {
   runQuery('UPDATE users SET is_online = 0');
 }
 
+export function parseLastSeenExceptions(raw: any): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((x) => String(x)).filter(Boolean);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map((x) => String(x)).filter(Boolean);
+    } catch {
+      // ignore invalid json
+    }
+  }
+  return [];
+}
+
+export function canViewLastSeen(targetUser: any, viewerId?: string): boolean {
+  if (!targetUser) return false;
+  if (!viewerId || targetUser.id === viewerId) return true;
+  const privacy = targetUser.last_seen_privacy || 'everyone';
+  if (privacy === 'everyone') return true;
+  const exceptions = parseLastSeenExceptions(targetUser.last_seen_exceptions);
+  if (exceptions.includes(viewerId)) return true;
+  if (privacy === 'contacts') {
+    const isContact = queryOne(
+      'SELECT 1 FROM contacts WHERE user_id = ? AND contact_id = ?',
+      targetUser.id,
+      viewerId
+    );
+    return Boolean(isContact);
+  }
+  return false;
+}
+
 export function sanitizeUser(u: any) {
   if (!u) return null;
   return {
@@ -376,6 +412,8 @@ export function sanitizeUser(u: any) {
     isOnline: Boolean(u.is_online),
     lastSeen: u.last_seen || 0,
     lastSeenPrivacy: u.last_seen_privacy || 'everyone',
+    lastSeenExceptions: parseLastSeenExceptions(u.last_seen_exceptions),
+    lastSeenHidden: false,
     verified: Boolean(u.verified),
     isAdmin: Boolean(u.is_admin),
     isBanned: Boolean(u.is_banned),
@@ -384,5 +422,19 @@ export function sanitizeUser(u: any) {
     notifyChannels: u.notify_channels !== 0,
     statusEmoji: u.status_emoji || '',
     createdAt: u.created_at,
+  };
+}
+
+export function sanitizeUserForViewer(u: any, viewerId?: string) {
+  const base = sanitizeUser(u);
+  if (!base) return null;
+  if (!viewerId || u.id === viewerId) return base;
+  const allowed = canViewLastSeen(u, viewerId);
+  return {
+    ...base,
+    lastSeenExceptions: [],
+    isOnline: allowed ? base.isOnline : false,
+    lastSeen: allowed ? base.lastSeen : 0,
+    lastSeenHidden: !allowed,
   };
 }

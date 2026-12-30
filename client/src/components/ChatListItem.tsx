@@ -142,7 +142,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({ chat, active, onSele
         url={chat.avatarUrl}
         color={chat.avatarColor}
         size={50}
-        isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
+        isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer && !chat.peer?.lastSeenHidden)}
         type={chat.type}
         deleted={Boolean(chat.isDeletedAccount)}
       />

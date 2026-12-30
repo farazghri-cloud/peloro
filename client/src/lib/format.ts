@@ -37,7 +37,13 @@ function stripTime(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
 
-export function formatLastSeen(lastSeen: number, isOnline: boolean, lang: LangCode): string {
+export function formatLastSeen(
+  lastSeen: number,
+  isOnline: boolean,
+  lang: LangCode,
+  lastSeenHidden = false
+): string {
+  if (lastSeenHidden) return t(lang, 'lastSeenRecently');
   if (isOnline) return t(lang, 'online');
   if (!lastSeen) return t(lang, 'lastSeenRecently');
   const diffSec = Math.floor((Date.now() - lastSeen) / 1000);

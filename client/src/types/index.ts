@@ -9,6 +9,8 @@ export interface User {
   isOnline: boolean;
   lastSeen: number;
   lastSeenPrivacy: 'everyone' | 'contacts' | 'nobody';
+  lastSeenExceptions?: string[];
+  lastSeenHidden?: boolean;
   verified: boolean;
   isAdmin?: boolean;
   isBanned?: boolean;

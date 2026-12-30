@@ -183,10 +183,11 @@ export const ChatPeekOverlay: React.FC = () => {
     if (chat.type === 'saved') return 'Peloro Cloud';
     if (chat.isDeletedAccount) return t(lang, 'deletedAccount');
     if (chat.type === 'private' && chat.peer) {
-      if (chat.blockedByPeer) return lang === 'fa' ? 'آخرین بازدید خیلی وقت پیش' : 'last seen a long time ago';
+      if (chat.blockedByPeer) return t(lang, 'lastSeenLongTimeAgo');
+      const showOnline = Boolean(chat.peer.isOnline && !chat.peer.lastSeenHidden);
       return (
-        <span style={{ color: chat.peer.isOnline ? 'var(--accent-bright)' : 'var(--text-secondary)' }}>
-          {formatLastSeen(chat.peer.lastSeen, chat.peer.isOnline, lang)}
+        <span style={{ color: showOnline ? 'var(--accent-bright)' : 'var(--text-secondary)' }}>
+          {formatLastSeen(chat.peer.lastSeen, showOnline, lang, Boolean(chat.peer.lastSeenHidden))}
         </span>
       );
     }

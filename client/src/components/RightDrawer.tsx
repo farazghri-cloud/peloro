@@ -430,7 +430,7 @@ export const RightDrawer: React.FC = () => {
                 url={chat.avatarUrl}
                 color={chat.avatarColor}
                 size={84}
-                isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
+                isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer && !chat.peer?.lastSeenHidden)}
                 type={chat.type}
                 deleted={Boolean(chat.isDeletedAccount)}
               />
@@ -474,7 +474,12 @@ export const RightDrawer: React.FC = () => {
             {chat.isDeletedAccount || chat.blockedByPeer
               ? t(lang, 'lastSeenLongTimeAgo')
               : chat.type === 'private' && chat.peer
-                ? formatLastSeen(chat.peer.lastSeen, chat.peer.isOnline, lang)
+                ? formatLastSeen(
+                    chat.peer.lastSeen,
+                    Boolean(chat.peer.isOnline && !chat.peer.lastSeenHidden),
+                    lang,
+                    Boolean(chat.peer.lastSeenHidden)
+                  )
                 : chat.type === 'channel'
                   ? `${chat.memberCount} ${t(lang, 'subscribers')}`
                   : chat.type === 'group'

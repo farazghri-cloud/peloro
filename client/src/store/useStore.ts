@@ -98,7 +98,7 @@ interface PeloroStore {
   onUpdatedMessage: (msg: Message) => void;
   onDeletedMessage: (chatId: string, messageId: string) => void;
   onChatRead: (chatId: string, readerId: string) => void;
-  onPresence: (userId: string, isOnline: boolean, lastSeen: number) => void;
+  onPresence: (userId: string, isOnline: boolean, lastSeen: number, lastSeenHidden?: boolean) => void;
   onUserStatusEmoji: (userId: string, statusEmoji: string) => void;
   onUserAvatarColor: (userId: string, avatarColor: string) => void;
   onUserAvatar: (userId: string, avatarUrl: string) => void;
@@ -568,11 +568,19 @@ export const useStore = create<PeloroStore>((set, get) => ({
     });
   },
 
-  onPresence: (userId, isOnline, lastSeen) => {
+  onPresence: (userId, isOnline, lastSeen, lastSeenHidden = false) => {
     set((s) => ({
       chats: s.chats.map((c) =>
         c.peer?.id === userId && !c.blockedByPeer && !c.isDeletedAccount
-          ? { ...c, peer: { ...c.peer, isOnline, lastSeen } }
+          ? {
+              ...c,
+              peer: {
+                ...c.peer,
+                isOnline: lastSeenHidden ? false : isOnline,
+                lastSeen: lastSeenHidden ? 0 : lastSeen,
+                lastSeenHidden: Boolean(lastSeenHidden),
+              },
+            }
           : c
       ),
     }));

@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
-import { queryAll, queryOne, runQuery, pickAvatarColor, sanitizeUser } from '../db/database';
+import { queryAll, queryOne, runQuery, pickAvatarColor, sanitizeUserForViewer } from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { emitToChat, emitToUser, formatChatForUser, formatMessage } from '../services/chatHelper';
 
@@ -329,7 +329,7 @@ router.get('/:chatId', (req: AuthRequest, res: Response) => {
      ORDER BY CASE cm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.is_online DESC, u.display_name ASC`,
     chatId
   ).map((m) => ({
-    ...sanitizeUser(m),
+    ...sanitizeUserForViewer(m, req.userId),
     role: m.role,
     joinedAt: m.joined_at,
   }));

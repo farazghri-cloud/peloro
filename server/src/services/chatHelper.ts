@@ -1,5 +1,5 @@
 import { Server as SocketServer } from 'socket.io';
-import { queryAll, queryOne, sanitizeUser } from '../db/database';
+import { canViewLastSeen, queryAll, queryOne, sanitizeUserForViewer } from '../db/database';
 
 let ioInstance: SocketServer | null = null;
 const userSockets = new Map<string, Set<string>>();
@@ -67,11 +67,47 @@ export function emitToChat(chatId: string, event: string, payload: any) {
   }
 }
 
+export function broadcastUserPresence(userId: string) {
+  if (!ioInstance) return;
+  const u = queryOne<any>('SELECT * FROM users WHERE id = ?', userId);
+  if (!u) return;
+
+  const isOnline = Boolean(u.is_online);
+  const lastSeen = u.last_seen || 0;
+
+  for (const viewerId of userSockets.keys()) {
+    if (viewerId !== userId) {
+      const blocked = queryOne(
+        'SELECT 1 FROM blocked_users WHERE user_id = ? AND blocked_id = ?',
+        userId,
+        viewerId
+      );
+      if (blocked) continue;
+    }
+
+    if (canViewLastSeen(u, viewerId)) {
+      ioInstance.to(`user:${viewerId}`).emit('user:presence', {
+        userId,
+        isOnline,
+        lastSeen,
+        lastSeenHidden: false,
+      });
+    } else {
+      ioInstance.to(`user:${viewerId}`).emit('user:presence', {
+        userId,
+        isOnline: false,
+        lastSeen: 0,
+        lastSeenHidden: true,
+      });
+    }
+  }
+}
+
 export function formatMessage(row: any, currentUserId?: string): any {
   if (!row) return null;
 
   const sender = row.sender_id
-    ? sanitizeUser(queryOne('SELECT * FROM users WHERE id = ?', row.sender_id))
+    ? sanitizeUserForViewer(queryOne('SELECT * FROM users WHERE id = ?', row.sender_id), currentUserId)
     : null;
 
   let replyTo = null;
@@ -248,7 +284,7 @@ export function formatChatForUser(chatId: string, userId: string): any {
     if (!peerRow) {
       isDeletedAccount = true;
     } else {
-      peer = sanitizeUser(peerRow);
+      peer = sanitizeUserForViewer(peerRow, userId);
       blockedByMe = Boolean(
         queryOne('SELECT 1 FROM blocked_users WHERE user_id = ? AND blocked_id = ?', userId, peer.id)
       );
@@ -263,6 +299,7 @@ export function formatChatForUser(chatId: string, userId: string): any {
           avatarColor: '#7c8a99',
           isOnline: false,
           lastSeen: 0,
+          lastSeenHidden: false,
           bio: '',
         };
       }

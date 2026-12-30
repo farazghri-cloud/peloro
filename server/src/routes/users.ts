@@ -1,8 +1,16 @@
 import { Router, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { normalizePhone, queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
+import {
+  normalizePhone,
+  parseLastSeenExceptions,
+  queryAll,
+  queryOne,
+  runQuery,
+  sanitizeUser,
+  sanitizeUserForViewer,
+} from '../db/database';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
-import { emitToUser, formatChatForUser, getSocketServer } from '../services/chatHelper';
+import { broadcastUserPresence, emitToUser, formatChatForUser, getSocketServer } from '../services/chatHelper';
 
 function getUserPhotosFormatted(userId: string) {
   return queryAll<any>(
@@ -64,7 +72,7 @@ router.get('/search', (req: AuthRequest, res: Response) => {
       : [];
 
   res.json({
-    users: users.map(sanitizeUser),
+    users: users.map((u) => sanitizeUserForViewer(u, req.userId)),
     publicChats: publicChats.map((c) => ({
       id: c.id,
       type: c.type,
@@ -133,8 +141,20 @@ router.patch('/me', (req: AuthRequest, res: Response) => {
     }
     getSocketServer()?.emit('user:avatar', { userId: req.userId, avatarUrl });
   }
+  let presenceChanged = false;
   if (lastSeenPrivacy && ['everyone', 'contacts', 'nobody'].includes(lastSeenPrivacy)) {
     runQuery('UPDATE users SET last_seen_privacy = ? WHERE id = ?', lastSeenPrivacy, req.userId);
+    presenceChanged = true;
+  }
+  if (Array.isArray(req.body.lastSeenExceptions)) {
+    const cleanIds = Array.from(
+      new Set(req.body.lastSeenExceptions.map((x: any) => String(x)).filter((id: string) => id && id !== req.userId))
+    );
+    runQuery('UPDATE users SET last_seen_exceptions = ? WHERE id = ?', JSON.stringify(cleanIds), req.userId);
+    presenceChanged = true;
+  }
+  if (presenceChanged) {
+    broadcastUserPresence(req.userId!);
   }
   if (req.body.notifyPrivate !== undefined) {
     runQuery('UPDATE users SET notify_private = ? WHERE id = ?', req.body.notifyPrivate ? 1 : 0, req.userId);
@@ -171,7 +191,48 @@ router.get('/me/contacts', (req: AuthRequest, res: Response) => {
     req.userId
   );
   res.json({
-    contacts: rows.map((r) => ({ ...sanitizeUser(r), nickname: r.nickname || '' })),
+    contacts: rows.map((r) => ({ ...sanitizeUserForViewer(r, req.userId), nickname: r.nickname || '' })),
+  });
+});
+
+router.get('/me/privacy', (req: AuthRequest, res: Response) => {
+  const me = queryOne<any>('SELECT last_seen_privacy, last_seen_exceptions FROM users WHERE id = ?', req.userId);
+  const privacy = me?.last_seen_privacy || 'everyone';
+  const ids = parseLastSeenExceptions(me?.last_seen_exceptions);
+  const exceptions = ids
+    .map((id) => queryOne('SELECT * FROM users WHERE id = ? AND is_banned = 0', id))
+    .filter(Boolean)
+    .map((u) => sanitizeUserForViewer(u, req.userId));
+  res.json({ lastSeenPrivacy: privacy, exceptions });
+});
+
+router.patch('/me/privacy', (req: AuthRequest, res: Response) => {
+  const privacy = req.body.lastSeenPrivacy !== undefined ? String(req.body.lastSeenPrivacy) : undefined;
+  const exceptionIds = Array.isArray(req.body.exceptionIds) ? req.body.exceptionIds : undefined;
+
+  if (privacy && ['everyone', 'contacts', 'nobody'].includes(privacy)) {
+    runQuery('UPDATE users SET last_seen_privacy = ? WHERE id = ?', privacy, req.userId);
+  }
+  if (exceptionIds !== undefined) {
+    const cleanIds = Array.from(
+      new Set(exceptionIds.map((x: any) => String(x)).filter((id: string) => id && id !== req.userId))
+    );
+    runQuery('UPDATE users SET last_seen_exceptions = ? WHERE id = ?', JSON.stringify(cleanIds), req.userId);
+  }
+
+  broadcastUserPresence(req.userId!);
+
+  const updated = queryOne<any>('SELECT * FROM users WHERE id = ?', req.userId);
+  const ids = parseLastSeenExceptions(updated?.last_seen_exceptions);
+  const exceptions = ids
+    .map((id) => queryOne('SELECT * FROM users WHERE id = ? AND is_banned = 0', id))
+    .filter(Boolean)
+    .map((u) => sanitizeUserForViewer(u, req.userId));
+
+  res.json({
+    user: sanitizeUser(updated),
+    lastSeenPrivacy: updated?.last_seen_privacy || 'everyone',
+    exceptions,
   });
 });
 
@@ -375,7 +436,7 @@ router.get('/:id', (req: AuthRequest, res: Response) => {
     res.status(404).json({ error: 'User not found' });
     return;
   }
-  res.json({ user: sanitizeUser(u) });
+  res.json({ user: sanitizeUserForViewer(u, req.userId) });
 });
 
 export default router;

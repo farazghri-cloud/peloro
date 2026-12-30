@@ -302,10 +302,14 @@ export const ChatWindow: React.FC = () => {
       );
     }
     if (chat.type === 'saved') return 'Peloro Cloud';
+    if (chat.isDeletedAccount || chat.blockedByPeer) {
+      return <span style={{ color: 'var(--text-secondary)' }}>{t(lang, 'lastSeenLongTimeAgo')}</span>;
+    }
     if (chat.type === 'private' && chat.peer) {
+      const showOnline = Boolean(chat.peer.isOnline && !chat.peer.lastSeenHidden);
       return (
-        <span style={{ color: chat.peer.isOnline ? 'var(--accent-bright)' : 'var(--text-secondary)' }}>
-          {formatLastSeen(chat.peer.lastSeen, chat.peer.isOnline, lang)}
+        <span style={{ color: showOnline ? 'var(--accent-bright)' : 'var(--text-secondary)' }}>
+          {formatLastSeen(chat.peer.lastSeen, showOnline, lang, Boolean(chat.peer.lastSeenHidden))}
         </span>
       );
     }
@@ -398,7 +402,7 @@ export const ChatWindow: React.FC = () => {
                 url={chat.avatarUrl}
                 color={chat.avatarColor}
                 size={38}
-                isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer)}
+                isOnline={Boolean(chat.peer?.isOnline && !chat.blockedByPeer && !chat.peer?.lastSeenHidden)}
                 type={chat.type}
                 deleted={Boolean(chat.isDeletedAccount)}
               />

@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { verifyToken } from '../middleware/auth';
 import { queryAll, queryOne, runQuery, sanitizeUser } from '../db/database';
 import {
+  broadcastUserPresence,
   clearSocketActiveChat,
   emitToChat,
   emitToUser,
@@ -122,7 +123,7 @@ export function setupSocketIO(io: SocketServer) {
 
     const now = Date.now();
     runQuery('UPDATE users SET is_online = 1, last_seen = ? WHERE id = ?', now, userId);
-    io.emit('user:presence', { userId, isOnline: true, lastSeen: now });
+    broadcastUserPresence(userId);
 
     // If user just opened/reconnected while a call is ringing for them, deliver the incoming call immediately!
     const pendingCallId = userInCall.get(userId);
@@ -343,7 +344,7 @@ export function setupSocketIO(io: SocketServer) {
       if (allOffline) {
         const lastSeen = Date.now();
         runQuery('UPDATE users SET is_online = 0, last_seen = ? WHERE id = ?', lastSeen, userId);
-        io.emit('user:presence', { userId, isOnline: false, lastSeen });
+        broadcastUserPresence(userId);
 
         const activeCallId = userInCall.get(userId);
         if (activeCallId) {
