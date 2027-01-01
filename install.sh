@@ -67,11 +67,27 @@ check_os() {
   fi
 }
 
+wait_for_apt() {
+  local waited=0
+  while fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock >/dev/null 2>&1; do
+    if [[ "$waited" -eq 0 ]]; then
+      warn "Waiting for another apt/dpkg process (Ubuntu background updates) to finish..."
+    fi
+    sleep 3
+    waited=$((waited + 3))
+    if [[ "$waited" -ge 180 ]]; then
+      warn "apt lock wait timed out after 180s; proceeding with DPkg::Lock::Timeout..."
+      break
+    fi
+  done
+}
+
 install_system_deps() {
   log "Updating apt repositories and installing base dependencies..."
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq
-  apt-get install -y -qq curl git nginx ca-certificates xz-utils openssl dnsutils >/dev/null
+  wait_for_apt
+  apt-get -o DPkg::Lock::Timeout=180 update -qq
+  apt-get -o DPkg::Lock::Timeout=180 install -y -qq curl git nginx ca-certificates xz-utils openssl dnsutils >/dev/null
   ok "Base packages installed."
 }
 
@@ -250,7 +266,8 @@ setup_ssl() {
 
   log "Installing Certbot for Let's Encrypt SSL..."
   export DEBIAN_FRONTEND=noninteractive
-  apt-get install -y -qq certbot python3-certbot-nginx >/dev/null
+  wait_for_apt
+  apt-get -o DPkg::Lock::Timeout=180 install -y -qq certbot python3-certbot-nginx >/dev/null
 
   write_nginx_http "$domain" 80
 
@@ -285,7 +302,8 @@ setup_coturn() {
   local domain="$1"
   log "Installing and configuring Coturn (STUN/TURN) for reliable WebRTC calls..."
   export DEBIAN_FRONTEND=noninteractive
-  apt-get install -y -qq coturn >/dev/null
+  wait_for_apt
+  apt-get -o DPkg::Lock::Timeout=180 install -y -qq coturn >/dev/null
 
   local turn_secret pub_ip
   turn_secret="$(openssl rand -hex 32)"
@@ -389,7 +407,7 @@ case "$CMD" in
     fi
     read -rp "Enter domain/subdomain (e.g. chat.example.com): " DOMAIN </dev/tty
     read -rp "Email for Let's Encrypt (optional, press Enter to skip): " EMAIL </dev/tty
-    apt-get update -qq && apt-get install -y -qq certbot python3-certbot-nginx >/dev/null
+    apt-get -o DPkg::Lock::Timeout=180 update -qq && apt-get -o DPkg::Lock::Timeout=180 install -y -qq certbot python3-certbot-nginx >/dev/null
     cat > /etc/nginx/sites-available/peloro <<NGX
 server {
     listen 80;
